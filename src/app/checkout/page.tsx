@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
@@ -28,7 +28,7 @@ import { toast } from 'sonner';
 
 import { useCartStore } from '@/stores/cart.store';
 import { formatPrice } from '@/lib/utils';
-import { pickDemoProducts } from '@/lib/demo-products';
+import { getRecommendedProducts } from '@/services/product.service';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -82,8 +82,19 @@ export default function CheckoutPage() {
   );
 
   const shipping = items.length === 0 ? 0 : subtotal >= 100 ? 0 : 10;
-  const tax = subtotal * 0.15;
+  const tax = subtotal * 0.1;
   const total = subtotal + shipping + tax;
+
+  const [recommended, setRecommended] = useState<any[]>([]);
+
+  useEffect(() => {
+    getRecommendedProducts(
+      items.map((i) => i.productId),
+      4
+    ).then(setRecommended);
+    // Only re-fetch when the set of product ids in the cart changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items.map((i) => i.productId).join(',')]);
 
   const {
     register,
@@ -106,7 +117,14 @@ export default function CheckoutPage() {
         },
         body: JSON.stringify({
           items,
-          email: data.email,
+          shippingAddress: {
+            fullName: data.fullName,
+            email: data.email,
+            phone: data.phone,
+            address: data.address,
+            city: data.city,
+            postalCode: data.postalCode,
+          },
         }),
       });
 
@@ -417,9 +435,7 @@ export default function CheckoutPage() {
         <ProductRecommendations
           title="Complete your order"
           subtitle="A few things that pair well with your cart"
-          products={pickDemoProducts(4, {
-            excludeIds: items.map((i) => i.productId),
-          })}
+          products={recommended}
           compact
         />
       </div>

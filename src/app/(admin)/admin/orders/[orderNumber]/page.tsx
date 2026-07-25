@@ -3,10 +3,10 @@ import Image from 'next/image';
 import { notFound } from 'next/navigation';
 import { ArrowLeft, Mail, MapPin, Package } from 'lucide-react';
 
-import prisma from '@/lib/prisma';
+import { adminGetOrder } from '@/services/admin-order.service';
 import { formatPrice } from '@/lib/utils';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { OrderStatusBadge } from '@/components/ecommerce/order-status-badge';
+import { OrderStatusControl } from '@/components/admin/order-status-control';
 
 export const metadata = {
   title: 'Order Details — Admin — ZKR E-Commerce',
@@ -17,15 +17,7 @@ export default async function AdminOrderDetailPage({
 }: {
   params: { orderNumber: string };
 }) {
-  const order = await prisma.order.findUnique({
-    where: { orderNumber: params.orderNumber },
-    include: {
-      user: { select: { name: true, email: true } },
-      items: {
-        include: { product: { include: { images: { take: 1 } } } },
-      },
-    },
-  });
+  const order = await adminGetOrder(params.orderNumber).catch(() => null);
 
   if (!order) notFound();
 
@@ -51,7 +43,7 @@ export default async function AdminOrderDetailPage({
             })}
           </p>
         </div>
-        <OrderStatusBadge status={order.status} />
+        <OrderStatusControl orderNumber={order.orderNumber} status={order.status} />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

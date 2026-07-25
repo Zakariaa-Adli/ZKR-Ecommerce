@@ -1,37 +1,93 @@
 import Link from 'next/link';
-import { Package, ChevronRight } from 'lucide-react';
+import { Package, Search, ChevronRight } from 'lucide-react';
 
-import prisma from '@/lib/prisma';
+import { adminListOrders } from '@/services/admin-order.service';
 import { formatPrice } from '@/lib/utils';
 import { Card, CardContent } from '@/components/ui/card';
+import { Pagination } from '@/components/ui/pagination';
 import { OrderStatusBadge } from '@/components/ecommerce/order-status-badge';
 
 export const metadata = {
   title: 'Orders — Admin — ZKR E-Commerce',
 };
 
-export default async function AdminOrdersPage() {
-  const orders = await prisma.order.findMany({
-    orderBy: { createdAt: 'desc' },
-    take: 50,
-    include: {
-      user: { select: { name: true, email: true } },
-      _count: { select: { items: true } },
-    },
+const STATUS_OPTIONS = [
+  'PENDING',
+  'CONFIRMED',
+  'PROCESSING',
+  'SHIPPED',
+  'DELIVERED',
+  'CANCELLED',
+  'REFUNDED',
+  'FAILED',
+];
+
+export default async function AdminOrdersPage({
+  searchParams,
+}: {
+  searchParams: { q?: string; status?: string; page?: string };
+}) {
+  const page = Number(searchParams.page) || 1;
+  const { orders, total, pages } = await adminListOrders({
+    search: searchParams.q,
+    status: searchParams.status,
+    page,
   });
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-3xl font-bold">Orders</h1>
-        <p className="text-muted-foreground">All customer orders, most recent first.</p>
+        <p className="text-muted-foreground">{total} total orders</p>
+      </div>
+
+      <div className="flex flex-col sm:flex-row gap-3">
+        <form className="relative max-w-sm flex-1">
+          <button type="submit" className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" aria-label="Search">
+            <Search className="w-4 h-4" />
+          </button>
+          {searchParams.status && <input type="hidden" name="status" value={searchParams.status} />}
+          <input
+            type="text"
+            name="q"
+            defaultValue={searchParams.q}
+            placeholder="Search by order # or customer..."
+            className="w-full h-10 pl-10 pr-3 rounded-xl border border-input bg-background text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </form>
+
+        <div className="flex flex-wrap gap-2">
+          <Link
+            href="/admin/orders"
+            className={`text-xs font-medium px-3 py-1.5 rounded-full border transition-colors ${
+              !searchParams.status
+                ? 'bg-primary text-primary-foreground border-primary'
+                : 'border-input text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            All
+          </Link>
+          {STATUS_OPTIONS.map((status) => (
+            <Link
+              key={status}
+              href={`/admin/orders?status=${status}`}
+              className={`text-xs font-medium px-3 py-1.5 rounded-full border transition-colors ${
+                searchParams.status === status
+                  ? 'bg-primary text-primary-foreground border-primary'
+                  : 'border-input text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              {status.charAt(0) + status.slice(1).toLowerCase()}
+            </Link>
+          ))}
+        </div>
       </div>
 
       {orders.length === 0 ? (
         <Card>
           <CardContent className="py-16 text-center">
             <Package className="w-8 h-8 text-muted-foreground mx-auto mb-3" />
-            <p className="text-muted-foreground">No orders yet.</p>
+            <p className="text-muted-foreground">No orders found.</p>
           </CardContent>
         </Card>
       ) : (
@@ -67,6 +123,10 @@ export default async function AdminOrdersPage() {
             ))}
           </CardContent>
         </Card>
+      )}
+
+      {pages > 1 && (
+        <Pagination currentPage={page} totalPages={pages} baseUrl="/admin/orders" />
       )}
     </div>
   );

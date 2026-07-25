@@ -30,12 +30,19 @@ const publicPaths = [
 const adminPaths = ['/admin'];
 const customerPaths = ['/account', '/checkout', '/orders'];
 
+function matchesPublicPath(pathname: string) {
+  return publicPaths.some((path) => {
+    // '/' must only match the homepage itself — matching it as a prefix
+    // would make every route "public" since all pathnames start with '/'.
+    if (path === '/') return pathname === '/';
+    return pathname === path || pathname.startsWith(`${path}/`);
+  });
+}
+
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  const isPublicPath = publicPaths.some((path) =>
-    pathname.startsWith(path)
-  );
+  const isPublicPath = matchesPublicPath(pathname);
 
   if (isPublicPath) {
     return NextResponse.next();

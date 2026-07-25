@@ -6,20 +6,14 @@ import {
   Truck,
   Shield,
   RefreshCw,
-  Check,
 } from 'lucide-react';
 
 import { getProductBySlug } from '@/services/product.service';
-import { AddToCartButton } from '@/components/ecommerce/add-to-cart-button';
-import { BuyNowButton } from '@/components/ecommerce/buy-now-button';
-import { WishlistButton } from '@/components/ecommerce/wishlist-button';
-import { ShareButton } from '@/components/ecommerce/share-button';
+import { ProductPurchasePanel } from '@/components/ecommerce/product-purchase-panel';
 import { ReviewsSection } from '@/components/ecommerce/reviews-section';
 import { ProductRecommendations } from '@/components/ecommerce/product-recommendations';
 import { RecentlyViewed, RecentlyViewedTracker } from '@/components/ecommerce/recently-viewed';
-import { pickDemoProducts } from '@/lib/demo-products';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { formatPrice, calculateDiscount } from '@/lib/utils';
 
 type ProductImage = {
@@ -31,6 +25,8 @@ type ProductImage = {
 type ProductVariant = {
   id: string;
   name: string;
+  price: number | string;
+  stock: number;
 };
 
 type RelatedProduct = {
@@ -224,69 +220,16 @@ export default async function ProductPage({ params }: Props) {
             {product.shortDescription || product.description}
           </p>
 
-          {/* Stock */}
-          <div className="flex items-center gap-2">
-            {product.stock > 0 ? (
-              <>
-                <Check className="w-5 h-5 text-success" />
-                <span className="text-success font-medium">
-                  In Stock ({product.stock} available)
-                </span>
-              </>
-            ) : (
-              <span className="text-destructive font-medium">
-                Out of Stock
-              </span>
-            )}
-          </div>
-
-          {/* Variants */}
-          {product.variants.length > 0 && (
-            <div className="space-y-2">
-              <p className="font-medium">Options</p>
-              <div className="flex flex-wrap gap-2">
-                {product.variants.map((variant: ProductVariant) => (
-                  <Button key={variant.id} variant="outline" size="sm">
-                    {variant.name}
-                  </Button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Actions */}
-          <div className="flex gap-3">
-            <AddToCartButton
-              productId={product.id}
-              productName={product.name}
-              productSlug={product.slug}
-              productImage={mainImage}
-              productPrice={Number(product.price)}
-              disabled={product.stock === 0}
-            />
-
-            <BuyNowButton
-              productId={product.id}
-              productName={product.name}
-              productSlug={product.slug}
-              productImage={mainImage}
-              productPrice={Number(product.price)}
-              disabled={product.stock === 0}
-            />
-
-            <WishlistButton
-              productId={product.id}
-              productName={product.name}
-              productSlug={product.slug}
-              productImage={mainImage}
-              productPrice={Number(product.price)}
-            />
-
-            <ShareButton
-              title={product.name}
-              url={`${process.env.NEXT_PUBLIC_APP_URL || ''}/products/${product.slug}`}
-            />
-          </div>
+          <ProductPurchasePanel
+            productId={product.id}
+            productName={product.name}
+            productSlug={product.slug}
+            productImage={mainImage}
+            basePrice={Number(product.price)}
+            baseStock={product.stock}
+            variants={product.variants}
+            shareUrl={`${process.env.NEXT_PUBLIC_APP_URL || ''}/products/${product.slug}`}
+          />
 
           {/* Features */}
           <div className="grid grid-cols-3 gap-4 pt-6 border-t border-border">
@@ -337,20 +280,9 @@ export default async function ProductPage({ params }: Props) {
         totalRatings={product.ratings.length}
       />
 
-      {/* Related Products — real related items first, padded with the
-          shared demo catalog (same category where possible) so this
-          section never sits empty for newer/less-connected products. */}
+      {/* Related Products — real same-category products from the database. */}
       <div className="mt-16">
-        <ProductRecommendations
-          title="Related Products"
-          products={[
-            ...product.related,
-            ...pickDemoProducts(Math.max(0, 4 - product.related.length), {
-              categorySlug: product.category.slug,
-              excludeIds: [product.id],
-            }),
-          ]}
-        />
+        <ProductRecommendations title="Related Products" products={product.related} />
       </div>
 
       {/* Recently Viewed — client-only, from this visitor's browsing history */}

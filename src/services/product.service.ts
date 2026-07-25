@@ -8,8 +8,9 @@ import { slugify } from '@/lib/utils';
 
 type ProductFilters = {
   search?: string;
-  categoryId?: string;
-  brandId?: string;
+  category?: string; // category slug, e.g. 'electronics'
+  brand?: string; // brand slug
+  onSale?: boolean;
   minPrice?: number;
   maxPrice?: number;
   isFeatured?: boolean;
@@ -38,8 +39,9 @@ export async function getProducts(filters: ProductFilters = {}): Promise<Product
 
     const {
       search,
-      categoryId,
-      brandId,
+      category,
+      brand,
+      onSale,
       minPrice,
       maxPrice,
       isFeatured,
@@ -63,11 +65,19 @@ export async function getProducts(filters: ProductFilters = {}): Promise<Product
       ];
     }
 
-    if (categoryId) where.categoryId = categoryId;
-    if (brandId) where.brandId = brandId;
+    // Category/brand links throughout the app use slugs (e.g. ?category=electronics),
+    // so filter via the relation rather than matching a raw categoryId/brandId.
+    if (category) where.category = { slug: category };
+    if (brand) where.brand = { slug: brand };
     if (isFeatured !== undefined) where.isFeatured = isFeatured;
     if (isNew !== undefined) where.isNew = isNew;
     if (isBestSeller !== undefined) where.isBestSeller = isBestSeller;
+
+    if (onSale) {
+      // compareAtPrice is only ever set when there's a genuine discount
+      // (see FlashDeals/homepage, which use the same convention).
+      where.compareAtPrice = { not: null };
+    }
 
     if (minPrice !== undefined || maxPrice !== undefined) {
       where.price = {};
@@ -79,8 +89,8 @@ export async function getProducts(filters: ProductFilters = {}): Promise<Product
       newest: { createdAt: 'desc' },
       price_asc: { price: 'asc' },
       price_desc: { price: 'desc' },
-      popular: { createdAt: 'desc' },
-      rating: { createdAt: 'desc' },
+      popular: [{ isBestSeller: 'desc' }, { createdAt: 'desc' }],
+      rating: [{ ratings: { _count: 'desc' } }, { createdAt: 'desc' }],
     }[sortBy];
 
     const [products, total] = await Promise.all([
@@ -197,6 +207,37 @@ export async function getProductBySlug(slug: string) {
   }
 }
 
+/**
+ * Real product recommendations for the cart and checkout pages (both
+ * client components, so this is called directly as a server action
+ * rather than awaited during a server render).
+ */
+export async function getRecommendedProducts(excludeIds: string[] = [], limit = 4) {
+  try {
+    const products = await prisma.product.findMany({
+      where: {
+        isActive: true,
+        deletedAt: null,
+        ...(excludeIds.length > 0 ? { id: { notIn: excludeIds } } : {}),
+      },
+      take: limit,
+      orderBy: [{ isBestSeller: 'desc' }, { isFeatured: 'desc' }, { createdAt: 'desc' }],
+      include: {
+        images: {
+          orderBy: { position: 'asc' },
+          take: 1,
+        },
+        category: true,
+      },
+    });
+
+    return products;
+  } catch (error) {
+    console.error('getRecommendedProducts error:', error);
+    return [];
+  }
+}
+
 export async function getFeaturedProducts() {
   try {
     const cacheKey = 'products:featured';
@@ -271,6 +312,59 @@ export async function getBestSellers() {
     return products;
   } catch (error) {
     console.error('getBestSellers error:', error);
+    return [];
+  }
+}
+
+/**
+ * Real, homepage-facing store stats — replaces any hardcoded/fabricated
+ * numbers like "50K+ Happy Customers" or "4.9★ Average Rating".
+ */
+export async function getHomeStats() {
+  try {
+    const cacheKey = 'stats:home';
+    const cached = await cacheGet<{ customerCount: number; averageRating: number; ratingCount: number }>(cacheKey);
+    if (cached) return cached;
+
+    const [customerCount, ratingAgg] = await Promise.all([
+      prisma.user.count({ where: { role: 'CUSTOMER', deletedAt: null } }),
+      prisma.rating.aggregate({ _avg: { value: true }, _count: { value: true } }),
+    ]);
+
+    const stats = {
+      customerCount,
+      averageRating: ratingAgg._avg.value || 0,
+      ratingCount: ratingAgg._count.value,
+    };
+
+    await cacheSet(cacheKey, stats, 300);
+    return stats;
+  } catch (error) {
+    console.error('getHomeStats error:', error);
+    return { customerCount: 0, averageRating: 0, ratingCount: 0 };
+  }
+}
+
+/**
+ * Real, approved customer reviews for the homepage "testimonials" section —
+ * never fabricated names/quotes. Returns an empty array if no reviews have
+ * been approved yet, so the section can honestly hide itself rather than
+ * show placeholder content.
+ */
+export async function getFeaturedTestimonials(limit = 3) {
+  try {
+    const reviews = await prisma.review.findMany({
+      where: { isApproved: true, rating: { gte: 4 } },
+      orderBy: [{ rating: 'desc' }, { createdAt: 'desc' }],
+      take: limit,
+      include: {
+        user: { select: { name: true } },
+        product: { select: { name: true, slug: true } },
+      },
+    });
+    return reviews;
+  } catch (error) {
+    console.error('getFeaturedTestimonials error:', error);
     return [];
   }
 }

@@ -38,6 +38,10 @@ export async function createCheckoutSession(params: {
   return session;
 }
 
+export async function retrieveCheckoutSession(sessionId: string) {
+  return stripe.checkout.sessions.retrieve(sessionId);
+}
+
 export async function constructWebhookEvent(
   payload: string | Buffer,
   signature: string

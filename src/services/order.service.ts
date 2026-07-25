@@ -137,6 +137,136 @@ export async function createOrder(data: {
   return { success: true, order };
 }
 
+/**
+ * Creates a real order directly from the items the checkout page has
+ * (the app's cart is a client-side/localStorage store, not the Prisma
+ * Cart table used by createOrder above). Product prices/stock are always
+ * re-read from the database — the client-supplied price is never trusted.
+ * Mirrors createOrder's validation, transaction, stock-decrement and
+ * confirmation-email behavior so both paths stay consistent.
+ */
+export async function createOrderFromItems(data: {
+  items: Array<{ productId: string; variantId?: string; quantity: number }>;
+  shippingAddress: any;
+  billingAddress?: any;
+  paymentMethod: string;
+  notes?: string;
+}) {
+  const session = await auth();
+  if (!session?.user?.id) throw new UnauthorizedError();
+
+  if (!data.items || data.items.length === 0) {
+    throw new AppError('Cart is empty');
+  }
+
+  const productIds = [...new Set(data.items.map((item) => item.productId))];
+  const variantIds = [...new Set(data.items.map((item) => item.variantId).filter(Boolean))] as string[];
+
+  const [products, variants] = await Promise.all([
+    prisma.product.findMany({
+      where: { id: { in: productIds }, isActive: true, deletedAt: null },
+    }),
+    variantIds.length > 0
+      ? prisma.productVariant.findMany({ where: { id: { in: variantIds } } })
+      : Promise.resolve([]),
+  ]);
+
+  const productMap = new Map<string, any>(products.map((p: any) => [p.id, p]));
+  const variantMap = new Map<string, any>(variants.map((v: any) => [v.id, v]));
+
+  // Resolves the effective price/stock/sku for a line item — the variant's
+  // own values when one is selected, otherwise the base product's.
+  const resolveLine = (item: { productId: string; variantId?: string }) => {
+    const product = productMap.get(item.productId);
+    const variant = item.variantId ? variantMap.get(item.variantId) : null;
+    return { product, variant };
+  };
+
+  for (const item of data.items) {
+    const { product, variant } = resolveLine(item);
+    if (!product) {
+      throw new AppError('One or more items in your cart are no longer available');
+    }
+    if (item.variantId && (!variant || variant.productId !== item.productId)) {
+      throw new AppError(`The selected option for ${product.name} is no longer available`);
+    }
+    if (item.quantity < 1) {
+      throw new AppError('Invalid item quantity');
+    }
+    const availableStock = variant ? variant.stock : product.stock;
+    if (availableStock < item.quantity) {
+      throw new AppError(`Insufficient stock for ${product.name}${variant ? ` (${variant.name})` : ''}`);
+    }
+  }
+
+  const subtotal = data.items.reduce((sum, item) => {
+    const { product, variant } = resolveLine(item);
+    const unitPrice = variant ? Number(variant.price) : Number(product!.price);
+    return sum + unitPrice * item.quantity;
+  }, 0);
+
+  const tax = subtotal * 0.1; // 10% tax — matches createOrder above
+  const shipping = subtotal > 100 ? 0 : 10; // Free shipping over $100
+  const total = subtotal + tax + shipping;
+
+  const order = await prisma.$transaction(async (tx: any) => {
+    const newOrder = await tx.order.create({
+      data: {
+        orderNumber: generateOrderNumber(),
+        userId: session.user!.id,
+        paymentMethod: data.paymentMethod,
+        subtotal,
+        tax,
+        shipping,
+        discount: 0,
+        total,
+        shippingAddress: data.shippingAddress,
+        billingAddress: data.billingAddress || data.shippingAddress,
+        notes: data.notes,
+        items: {
+          create: data.items.map((item) => {
+            const { product, variant } = resolveLine(item);
+            const unitPrice = variant ? Number(variant.price) : Number(product!.price);
+            return {
+              productId: item.productId,
+              variantId: item.variantId,
+              name: variant ? `${product!.name} — ${variant.name}` : product!.name,
+              sku: variant ? variant.sku : product!.sku,
+              quantity: item.quantity,
+              price: unitPrice,
+              total: unitPrice * item.quantity,
+            };
+          }),
+        },
+      },
+      include: { items: true },
+    });
+
+    for (const item of data.items) {
+      if (item.variantId) {
+        await tx.productVariant.update({
+          where: { id: item.variantId },
+          data: { stock: { decrement: item.quantity } },
+        });
+      } else {
+        await tx.product.update({
+          where: { id: item.productId },
+          data: { stock: { decrement: item.quantity } },
+        });
+      }
+    }
+
+    return newOrder;
+  });
+
+  await sendOrderConfirmationEmail(session.user.email!, order.orderNumber, Number(order.total));
+
+  revalidatePath('/account/orders');
+  revalidatePath('/cart');
+
+  return { success: true, order };
+}
+
 export async function getOrders(page = 1, limit = 10) {
   const session = await auth();
   if (!session?.user?.id) throw new UnauthorizedError();

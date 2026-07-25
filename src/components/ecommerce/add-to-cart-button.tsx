@@ -9,6 +9,7 @@ import { toast } from 'sonner';
 
 type Props = {
   productId: string;
+  variantId?: string;
   productName: string;
   productSlug: string;
   productImage: string;
@@ -18,6 +19,7 @@ type Props = {
 
 export function AddToCartButton({
   productId,
+  variantId,
   productName,
   productSlug,
   productImage,
@@ -46,6 +48,7 @@ export function AddToCartButton({
     try {
       addItem({
         productId,
+        variantId,
         name: productName,
         slug: productSlug, // ✅ now guaranteed
         image: productImage,

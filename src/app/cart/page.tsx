@@ -8,7 +8,7 @@ import { Minus, Plus, Trash2, ShoppingBag, ArrowRight, Lock } from 'lucide-react
 
 import { useCartStore } from '@/stores/cart.store';
 import { formatPrice } from '@/lib/utils';
-import { pickDemoProducts } from '@/lib/demo-products';
+import { getRecommendedProducts } from '@/services/product.service';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { ProductRecommendations } from '@/components/ecommerce/product-recommendations';
@@ -19,10 +19,20 @@ export default function CartPage() {
   const updateQuantity = useCartStore((state) => state.updateQuantity);
 
   const [hydrated, setHydrated] = useState(false);
+  const [recommended, setRecommended] = useState<any[]>([]);
 
   useEffect(() => {
     setHydrated(true);
   }, []);
+
+  useEffect(() => {
+    getRecommendedProducts(
+      items.map((i) => i.productId),
+      4
+    ).then(setRecommended);
+    // Only re-fetch when the set of product ids in the cart changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items.map((i) => i.productId).join(',')]);
 
   if (!hydrated) {
     return null;
@@ -216,9 +226,7 @@ export default function CartPage() {
       <div className="mt-16">
         <ProductRecommendations
           title="You might also like"
-          products={pickDemoProducts(4, {
-            excludeIds: items.map((i) => i.productId),
-          })}
+          products={recommended}
           compact
         />
       </div>

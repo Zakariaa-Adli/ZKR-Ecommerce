@@ -88,6 +88,31 @@ export async function cacheDel(
 
 
 // ======================
+// DELETE CACHE BY PATTERN
+// ======================
+// Used after admin mutations (product create/update/delete) to invalidate
+// every cached filter/sort combination at once, since those are cached
+// under keys like `products:{...filters}` that can't be targeted by a
+// single exact key.
+
+export async function cacheDelPattern(
+  prefix: string
+) {
+
+  if (!redis) return;
+
+  try {
+    const keys = await redis.keys(`${prefix}*`);
+    if (keys.length > 0) {
+      await redis.del(...keys);
+    }
+  } catch {}
+
+}
+
+
+
+// ======================
 // COUNTER
 // ======================
 

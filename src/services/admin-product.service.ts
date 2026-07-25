@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { auth } from '@/lib/auth';
 import prisma from '@/lib/prisma';
 import { slugify } from '@/lib/utils';
+import { cacheDelPattern } from '@/lib/redis';
 import { ForbiddenError, UnauthorizedError, NotFoundError } from '@/lib/auth-errors';
 import { productAdminSchema, type ProductAdminInput } from '@/lib/validations';
 
@@ -124,6 +125,7 @@ export async function createProduct(rawData: ProductAdminInput) {
 
   revalidatePath('/admin/products');
   revalidatePath('/products');
+  await cacheDelPattern('products:');
   return product;
 }
 
@@ -162,6 +164,8 @@ export async function updateProduct(id: string, rawData: ProductAdminInput) {
   revalidatePath('/admin/products');
   revalidatePath('/products');
   revalidatePath(`/products/${slug}`);
+  await cacheDelPattern('products:');
+  await cacheDelPattern('product:slug:');
   return product;
 }
 
@@ -177,5 +181,6 @@ export async function deleteProduct(id: string) {
 
   revalidatePath('/admin/products');
   revalidatePath('/products');
+  await cacheDelPattern('products:');
   return { success: true };
 }

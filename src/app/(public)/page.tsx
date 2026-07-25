@@ -9,8 +9,7 @@ import { HeroShowcase } from '@/components/ecommerce/hero-showcase';
 import { BrandMarquee } from '@/components/ecommerce/brand-marquee';
 import { FlashDeals } from '@/components/ecommerce/flash-deals';
 import { FaqAccordion } from '@/components/legal/faq-accordion';
-import { getFeaturedProducts, getNewArrivals, getBestSellers } from '@/services/product.service';
-import { getDemoProducts, pickDemoProducts } from '@/lib/demo-products';
+import { getFeaturedProducts, getNewArrivals, getBestSellers, getHomeStats, getFeaturedTestimonials } from '@/services/product.service';
 import { formatPrice, calculateDiscount } from '@/lib/utils';
 
 const homeFaqs = [
@@ -55,33 +54,25 @@ export const metadata: Metadata = {
 };
 
 export default async function HomePage() {
-  const [featured, newArrivals, bestSellers] = await Promise.all([
+  const [featured, newArrivals, bestSellers, homeStats, testimonials] = await Promise.all([
     getFeaturedProducts(),
     getNewArrivals(),
     getBestSellers(),
+    getHomeStats(),
+    getFeaturedTestimonials(),
   ]);
 
-  // Hero showcase: real featured products first, then the full demo catalog
-  // (generated from every image in public/products/) so the rotation always
-  // has every available product image, even before the catalog is fully
-  // populated in the database.
-  const showcaseProducts = [...(featured as any[]), ...getDemoProducts()];
+  // Hero showcase: real featured products only. HeroShowcase already
+  // renders nothing if the list is empty, so this degrades gracefully.
+  const showcaseProducts = featured as any[];
 
-  // Trending/Best Sellers row: real best-selling products first, padded
-  // with the shared demo catalog (excluding anything already shown above)
-  // so the section is never sparse on a freshly-seeded database.
-  const shownIds = new Set([...featured, ...newArrivals].map((p: any) => p.id));
-  const trendingProducts = [
-    ...(bestSellers as any[]),
-    ...pickDemoProducts(Math.max(0, 8 - bestSellers.length), {
-      excludeIds: Array.from(shownIds),
-    }),
-  ].slice(0, 8);
+  // Trending / Best Sellers row: real best-selling products only.
+  const trendingProducts = (bestSellers as any[]).slice(0, 8);
 
   // Flash Deals: only products with a genuine discount (compareAtPrice
   // higher than the current price) — no fabricated "sale" badges on
   // full-price items.
-  const allCandidates = [...(featured as any[]), ...(newArrivals as any[]), ...(bestSellers as any[]), ...getDemoProducts()];
+  const allCandidates = [...(featured as any[]), ...(newArrivals as any[]), ...(bestSellers as any[])];
   const flashDealsProducts = allCandidates
     .filter((p, i, arr) => arr.findIndex((x) => x.id === p.id) === i)
     .filter((p) => p.compareAtPrice && Number(p.compareAtPrice) > Number(p.price))
@@ -125,12 +116,20 @@ export default async function HomePage() {
 
             <div className="flex flex-wrap items-center justify-center gap-2.5 pt-6">
               {[
-                { icon: Users, label: '50K+ Happy Customers' },
-                { icon: Star, label: '4.9★ Average Rating' },
+                homeStats.customerCount > 0 && {
+                  icon: Users,
+                  label: `${homeStats.customerCount.toLocaleString()}+ Happy Customers`,
+                },
+                homeStats.ratingCount > 0 && {
+                  icon: Star,
+                  label: `${homeStats.averageRating.toFixed(1)}★ Average Rating`,
+                },
                 { icon: Truck, label: 'Fast Worldwide Shipping' },
                 { icon: Shield, label: 'Secure Payments' },
                 { icon: BadgeCheck, label: 'Money Back Guarantee' },
-              ].map((badge) => (
+              ]
+                .filter((badge): badge is { icon: typeof Users; label: string } => !!badge)
+                .map((badge) => (
                 <div
                   key={badge.label}
                   className="flex items-center gap-2 rounded-full border border-foreground/[0.08] bg-foreground/[0.03] px-3.5 py-2 text-xs text-muted-foreground"
@@ -273,37 +272,36 @@ export default async function HomePage() {
 
       <FlashDeals products={flashDealsProducts} />
 
-      {/* Testimonials */}
-      <section className="py-20 border-y border-foreground/[0.06]">
-        <div className="container mx-auto px-4">
-          <div className="text-center mb-14">
-            <h2 className="text-3xl font-bold text-foreground">What Our Customers Say</h2>
-            <p className="text-muted-foreground mt-2">Trusted by thousands of happy shoppers</p>
+      {testimonials.length > 0 && (
+        <section className="py-20 border-y border-foreground/[0.06]">
+          <div className="container mx-auto px-4">
+            <div className="text-center mb-14">
+              <h2 className="text-3xl font-bold text-foreground">What Our Customers Say</h2>
+              <p className="text-muted-foreground mt-2">Real reviews from real ZKR customers</p>
+            </div>
+            <div className="grid md:grid-cols-3 gap-6">
+              {(testimonials as any[]).map((review) => (
+                <Card key={review.id} hover className="bg-foreground/[0.03] backdrop-blur-sm p-2">
+                  <CardContent className="pt-6 space-y-4">
+                    <div className="flex gap-1">
+                      {Array.from({ length: review.rating }).map((_, i) => (
+                        <Star key={i} className="w-4 h-4 fill-warm text-warm" />
+                      ))}
+                    </div>
+                    <p className="text-foreground/90">&quot;{review.content}&quot;</p>
+                    <div>
+                      <p className="font-semibold text-foreground">{review.user?.name || 'ZKR Customer'}</p>
+                      <p className="text-sm text-muted-foreground">
+                        {review.isVerified ? 'Verified Buyer' : 'Customer'} · {review.product.name}
+                      </p>
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
           </div>
-          <div className="grid md:grid-cols-3 gap-6">
-            {[
-              { name: 'Sarah Johnson', role: 'Verified Buyer', rating: 5, text: 'Amazing quality and fast shipping! Will definitely shop here again.' },
-              { name: 'Michael Chen', role: 'Verified Buyer', rating: 5, text: 'The customer service is outstanding. They went above and beyond.' },
-              { name: 'Emily Davis', role: 'Verified Buyer', rating: 5, text: 'Best online shopping experience I have had. Highly recommend!' },
-            ].map((testimonial, i) => (
-              <Card key={i} hover className="bg-foreground/[0.03] backdrop-blur-sm p-2">
-                <CardContent className="pt-6 space-y-4">
-                  <div className="flex gap-1">
-                    {Array.from({ length: testimonial.rating }).map((_, i) => (
-                      <Star key={i} className="w-4 h-4 fill-warm text-warm" />
-                    ))}
-                  </div>
-                  <p className="text-foreground/90">&quot;{testimonial.text}&quot;</p>
-                  <div>
-                    <p className="font-semibold text-foreground">{testimonial.name}</p>
-                    <p className="text-sm text-muted-foreground">{testimonial.role}</p>
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* FAQ */}
       <section className="py-20">

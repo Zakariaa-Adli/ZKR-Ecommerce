@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
-import { createCheckoutSession } from '@/lib/stripe';
+import { createOrderFromItems, createPaymentIntent } from '@/services/order.service';
+import { AppError } from '@/lib/auth-errors';
 
 export async function POST(req: Request) {
   try {
@@ -18,7 +19,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const { items, email } = await req.json();
+    const { items, shippingAddress } = await req.json();
 
     if (!items || items.length === 0) {
       return NextResponse.json(
@@ -27,28 +28,37 @@ export async function POST(req: Request) {
       );
     }
 
-    // 🧠 calculate total from cart
-    const amount = items.reduce(
-      (sum: number, item: any) =>
-        sum + item.price * item.quantity,
-      0
-    );
+    if (!shippingAddress?.address || !shippingAddress?.city || !shippingAddress?.postalCode) {
+      return NextResponse.json(
+        { error: 'A complete shipping address is required' },
+        { status: 400 }
+      );
+    }
 
-    // 🆕 create fake order id (later will be Prisma)
-    const orderId = `ORD-${Date.now()}`;
-
-    const checkoutSession = await createCheckoutSession({
-      orderId,
-      email: email || session.user.email || 'guest@example.com',
-      amount,
-      currency: 'usd',
+    // Creates a real order in the database — prices and stock are
+    // re-validated from the database, never trusted from the client.
+    const { order } = await createOrderFromItems({
+      items: items.map((item: any) => ({
+        productId: item.productId,
+        variantId: item.variantId || undefined,
+        quantity: item.quantity,
+      })),
+      shippingAddress,
+      paymentMethod: 'card',
     });
 
-    return NextResponse.json({ url: checkoutSession.url });
+    // Creates the Stripe Checkout session tied to that real order.
+    const { url } = await createPaymentIntent(order.id);
+
+    return NextResponse.json({ url });
   } catch (error: any) {
+    console.error('checkout error:', error);
+
+    const status = error instanceof AppError ? error.statusCode : 500;
+
     return NextResponse.json(
       { error: error.message || 'Checkout failed' },
-      { status: 500 }
+      { status }
     );
   }
 }

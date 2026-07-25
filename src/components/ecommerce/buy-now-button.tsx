@@ -10,6 +10,7 @@ import { useRequireAuth } from '@/hooks/use-require-auth';
 
 type Props = {
   productId: string;
+  variantId?: string;
   productName: string;
   productSlug: string;
   productImage: string;
@@ -24,6 +25,7 @@ type Props = {
  */
 export function BuyNowButton({
   productId,
+  variantId,
   productName,
   productSlug,
   productImage,
@@ -45,6 +47,7 @@ export function BuyNowButton({
 
     addItem({
       productId,
+      variantId,
       name: productName,
       slug: productSlug,
       image: productImage,

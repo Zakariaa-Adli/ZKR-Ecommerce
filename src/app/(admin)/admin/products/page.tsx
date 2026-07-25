@@ -7,6 +7,7 @@ import { formatPrice } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { Pagination } from '@/components/ui/pagination';
 import { DeleteProductButton } from '@/components/admin/delete-product-button';
 
 export const metadata = {
@@ -19,7 +20,7 @@ export default async function AdminProductsPage({
   searchParams: { q?: string; page?: string };
 }) {
   const page = Number(searchParams.page) || 1;
-  const { products, total } = await adminListProducts({ search: searchParams.q, page });
+  const { products, total, pages } = await adminListProducts({ search: searchParams.q, page });
 
   return (
     <div className="space-y-6">
@@ -91,6 +92,10 @@ export default async function AdminProductsPage({
             ))}
           </CardContent>
         </Card>
+      )}
+
+      {pages > 1 && (
+        <Pagination currentPage={page} totalPages={pages} baseUrl="/admin/products" />
       )}
     </div>
   );

@@ -1,11 +1,15 @@
 // src/app/(public)/products/page.tsx
 
 import { Suspense } from 'react';
+import Link from 'next/link';
+import { SearchX } from 'lucide-react';
 import { ProductCard } from '@/components/ecommerce/product-card';
 import { ProductFilters } from '@/components/ecommerce/product-filters';
 import { ProductGridSkeleton } from '@/components/ecommerce/product-skeleton';
 import { getProducts } from '@/services/product.service';
+import { getCategories, getBrands } from '@/services/category.service';
 import { Pagination } from '@/components/ui/pagination';
+import { Button } from '@/components/ui/button';
 
 type Product = {
   id: string;
@@ -51,44 +55,50 @@ export default async function ProductsPage({ searchParams }: Props) {
 
   const page = Number(searchParams.page) || 1;
 
-  const { products, pagination } = await getProducts({
-    search: searchParams.search,
+  const [{ products, pagination }, categories, brands] = await Promise.all([
+    getProducts({
+      search: searchParams.search,
 
-    categoryId: searchParams.category,
+      category: searchParams.category,
 
-    brandId: searchParams.brand,
+      brand: searchParams.brand,
 
-    minPrice: searchParams.minPrice
-      ? Number(searchParams.minPrice)
-      : undefined,
+      onSale: searchParams.sale === 'true',
 
-    maxPrice: searchParams.maxPrice
-      ? Number(searchParams.maxPrice)
-      : undefined,
+      minPrice: searchParams.minPrice
+        ? Number(searchParams.minPrice)
+        : undefined,
 
-
-    // IMPORTANT FIX
-    // only filter when URL contains true
-    isFeatured:
-      searchParams.featured === 'true'
-        ? true
+      maxPrice: searchParams.maxPrice
+        ? Number(searchParams.maxPrice)
         : undefined,
 
 
-    isNew:
-      searchParams.new === 'true'
-        ? true
-        : undefined,
+      // IMPORTANT FIX
+      // only filter when URL contains true
+      isFeatured:
+        searchParams.featured === 'true'
+          ? true
+          : undefined,
 
 
-    sortBy:
-      (searchParams.sort as any) || 'newest',
+      isNew:
+        searchParams.new === 'true'
+          ? true
+          : undefined,
 
 
-    page,
+      sortBy:
+        (searchParams.sort as any) || 'newest',
 
-    limit: 12,
-  });
+
+      page,
+
+      limit: 12,
+    }),
+    getCategories(),
+    getBrands(),
+  ]);
 
 
   return (
@@ -114,7 +124,7 @@ export default async function ProductsPage({ searchParams }: Props) {
 
         <aside className="lg:sticky lg:top-20 lg:self-start">
 
-          <ProductFilters />
+          <ProductFilters categories={categories} brands={brands} />
 
         </aside>
 
@@ -129,13 +139,17 @@ export default async function ProductsPage({ searchParams }: Props) {
               products.length === 0 ? (
 
                 <div className="text-center py-20">
-
-                  <p className="text-muted-foreground">
-                    No products found
+                  <div className="mx-auto w-14 h-14 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center mb-4">
+                    <SearchX className="w-6 h-6 text-primary" />
+                  </div>
+                  <p className="text-foreground font-medium">No products found</p>
+                  <p className="text-muted-foreground text-sm mt-1">
+                    Try adjusting your search or filters.
                   </p>
-
+                  <Button variant="outline" className="mt-5" asChild>
+                    <Link href="/products">Clear all filters</Link>
+                  </Button>
                 </div>
-
 
               ) : (
 
