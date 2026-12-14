@@ -4,8 +4,11 @@ import { revalidatePath } from 'next/cache';
 import { auth } from '@/lib/auth';
 import prisma from '@/lib/prisma';
 import { generateOrderNumber } from '@/lib/utils';
-import { sendOrderConfirmationEmail } from '@/lib/email';
 import { createCheckoutSession } from '@/lib/stripe';
+import {
+  mergeLineItems,
+  stockGuardWhere,
+} from '@/lib/order-policy';
 import { UnauthorizedError, AppError } from '@/lib/auth-errors';
 import { addressSchema } from '@/lib/validations';
 
@@ -90,12 +93,17 @@ export async function createOrder(data: {
       include: { items: true },
     });
 
-    // Update stock
+    // Atomic stock decrement: the database refuses the update when stock is
+    // no longer sufficient, which rolls the whole transaction back.
     for (const item of cart.items) {
-      await tx.product.update({
-        where: { id: item.productId },
+      const updated = await tx.product.updateMany({
+        where: stockGuardWhere(item.productId, item.quantity),
         data: { stock: { decrement: item.quantity } },
       });
+
+      if (updated.count === 0) {
+        throw new AppError(`Insufficient stock for ${item.product.name}`);
+      }
     }
 
     // Update coupon usage
@@ -128,9 +136,8 @@ export async function createOrder(data: {
     return newOrder;
   });
 
-  // Send confirmation email
-  await sendOrderConfirmationEmail(session.user.email!, order.orderNumber, Number(order.total));
-
+  // The confirmation email is sent by the Stripe webhook after a verified
+  // payment. An unpaid order must not tell the customer it is confirmed.
   revalidatePath('/account/orders');
   revalidatePath('/cart');
 
@@ -155,12 +162,16 @@ export async function createOrderFromItems(data: {
   const session = await auth();
   if (!session?.user?.id) throw new UnauthorizedError();
 
-  if (!data.items || data.items.length === 0) {
-    throw new AppError('Cart is empty');
+  // Merge duplicate lines and reject invalid quantities before touching the
+  // database. The client cannot send a negative, fractional or huge quantity.
+  const items = mergeLineItems(data.items);
+
+  if (!items) {
+    throw new AppError('One or more cart items are invalid');
   }
 
-  const productIds = [...new Set(data.items.map((item) => item.productId))];
-  const variantIds = [...new Set(data.items.map((item) => item.variantId).filter(Boolean))] as string[];
+  const productIds = [...new Set(items.map((item) => item.productId))];
+  const variantIds = [...new Set(items.map((item) => item.variantId).filter(Boolean))] as string[];
 
   const [products, variants] = await Promise.all([
     prisma.product.findMany({
@@ -176,13 +187,13 @@ export async function createOrderFromItems(data: {
 
   // Resolves the effective price/stock/sku for a line item — the variant's
   // own values when one is selected, otherwise the base product's.
-  const resolveLine = (item: { productId: string; variantId?: string }) => {
+  const resolveLine = (item: { productId: string; variantId?: string | null }) => {
     const product = productMap.get(item.productId);
     const variant = item.variantId ? variantMap.get(item.variantId) : null;
     return { product, variant };
   };
 
-  for (const item of data.items) {
+  for (const item of items) {
     const { product, variant } = resolveLine(item);
     if (!product) {
       throw new AppError('One or more items in your cart are no longer available');
@@ -199,7 +210,7 @@ export async function createOrderFromItems(data: {
     }
   }
 
-  const subtotal = data.items.reduce((sum, item) => {
+  const subtotal = items.reduce((sum, item) => {
     const { product, variant } = resolveLine(item);
     const unitPrice = variant ? Number(variant.price) : Number(product!.price);
     return sum + unitPrice * item.quantity;
@@ -224,7 +235,7 @@ export async function createOrderFromItems(data: {
         billingAddress: data.billingAddress || data.shippingAddress,
         notes: data.notes,
         items: {
-          create: data.items.map((item) => {
+          create: items.map((item) => {
             const { product, variant } = resolveLine(item);
             const unitPrice = variant ? Number(variant.price) : Number(product!.price);
             return {
@@ -242,25 +253,32 @@ export async function createOrderFromItems(data: {
       include: { items: true },
     });
 
-    for (const item of data.items) {
-      if (item.variantId) {
-        await tx.productVariant.update({
-          where: { id: item.variantId },
-          data: { stock: { decrement: item.quantity } },
-        });
-      } else {
-        await tx.product.update({
-          where: { id: item.productId },
-          data: { stock: { decrement: item.quantity } },
-        });
+    // Atomic decrement. A concurrent order that took the last unit makes
+    // this update affect zero rows, and the transaction rolls back instead
+    // of overselling.
+    for (const item of items) {
+      const updated = item.variantId
+        ? await tx.productVariant.updateMany({
+            where: stockGuardWhere(item.variantId, item.quantity),
+            data: { stock: { decrement: item.quantity } },
+          })
+        : await tx.product.updateMany({
+            where: stockGuardWhere(item.productId, item.quantity),
+            data: { stock: { decrement: item.quantity } },
+          });
+
+      if (updated.count === 0) {
+        const { product, variant } = resolveLine(item);
+        throw new AppError(
+          `Insufficient stock for ${product?.name ?? 'an item'}${variant ? ` (${variant.name})` : ''}`
+        );
       }
     }
 
     return newOrder;
   });
 
-  await sendOrderConfirmationEmail(session.user.email!, order.orderNumber, Number(order.total));
-
+  // Confirmation is sent only after the webhook confirms payment.
   revalidatePath('/account/orders');
   revalidatePath('/cart');
 

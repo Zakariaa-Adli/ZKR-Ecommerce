@@ -39,6 +39,15 @@ import {
 } from '../src/lib/rate-limit-core';
 import { getClientIp } from '../src/lib/request-ip';
 import { validateEnv } from '../src/lib/env';
+import {
+  canMarkOrderPaid,
+  canReleaseOrderStock,
+  checkoutOrderId,
+  isPaidCheckoutSession,
+  mergeLineItems,
+  normalizeQuantity,
+  stockGuardWhere,
+} from '../src/lib/order-policy';
 
 const activeVerified = {
   password: 'hashed-password',
@@ -471,6 +480,81 @@ test('warns about half-configured optional integrations', () => {
     issues.some((i) => i.key === 'GOOGLE_CLIENT_SECRET' && i.severity === 'warning'),
     true
   );
+});
+
+// ---------------------------------------------------------------------------
+// Checkout and payment policy
+// ---------------------------------------------------------------------------
+
+test('accepts whole quantities within bounds only', () => {
+  assert.equal(normalizeQuantity(1), 1);
+  assert.equal(normalizeQuantity(100), 100);
+  assert.equal(normalizeQuantity(0), null);
+  assert.equal(normalizeQuantity(-2), null);
+  assert.equal(normalizeQuantity(1.5), null);
+  assert.equal(normalizeQuantity(101), null);
+  assert.equal(normalizeQuantity('2'), null);
+});
+
+test('merges duplicate cart lines so the stock check covers the total', () => {
+  const merged = mergeLineItems([
+    { productId: 'p1', quantity: 2 },
+    { productId: 'p1', quantity: 3 },
+    { productId: 'p2', variantId: 'v1', quantity: 1 },
+  ]);
+
+  assert.deepEqual(merged, [
+    { productId: 'p1', variantId: null, quantity: 5 },
+    { productId: 'p2', variantId: 'v1', quantity: 1 },
+  ]);
+});
+
+test('rejects a merged quantity above the limit', () => {
+  assert.equal(
+    mergeLineItems([
+      { productId: 'p1', quantity: 90 },
+      { productId: 'p1', quantity: 20 },
+    ]),
+    null
+  );
+});
+
+test('rejects empty, malformed and oversized carts', () => {
+  assert.equal(mergeLineItems([]), null);
+  assert.equal(mergeLineItems([{ productId: '', quantity: 1 }]), null);
+  assert.equal(mergeLineItems([{ productId: 'p1', quantity: 0 }]), null);
+  assert.equal(mergeLineItems([null]), null);
+});
+
+test('stock decrement is guarded by available quantity', () => {
+  assert.deepEqual(stockGuardWhere('p1', 3), { id: 'p1', stock: { gte: 3 } });
+});
+
+test('only a paid checkout session confirms an order', () => {
+  assert.equal(isPaidCheckoutSession({ payment_status: 'paid' }), true);
+  assert.equal(isPaidCheckoutSession({ payment_status: 'unpaid' }), false);
+  assert.equal(isPaidCheckoutSession({}), false);
+  assert.equal(isPaidCheckoutSession(null), false);
+});
+
+test('reads the order number from checkout metadata', () => {
+  assert.equal(checkoutOrderId({ metadata: { orderId: 'ZKR-1' } }), 'ZKR-1');
+  assert.equal(checkoutOrderId({ metadata: null }), null);
+  assert.equal(checkoutOrderId({}), null);
+});
+
+test('never pays a closed order twice', () => {
+  assert.equal(canMarkOrderPaid({ paymentStatus: 'PENDING', status: 'PENDING' }), true);
+  assert.equal(canMarkOrderPaid({ paymentStatus: 'PAID', status: 'CONFIRMED' }), false);
+  assert.equal(canMarkOrderPaid({ paymentStatus: 'PENDING', status: 'CANCELLED' }), false);
+  assert.equal(canMarkOrderPaid({ paymentStatus: 'PENDING', status: 'REFUNDED' }), false);
+});
+
+test('releases stock only for an unpaid, unshipped order', () => {
+  assert.equal(canReleaseOrderStock({ paymentStatus: 'PENDING', status: 'PENDING' }), true);
+  assert.equal(canReleaseOrderStock({ paymentStatus: 'PAID', status: 'CONFIRMED' }), false);
+  assert.equal(canReleaseOrderStock({ paymentStatus: 'PENDING', status: 'FAILED' }), false);
+  assert.equal(canReleaseOrderStock({ paymentStatus: 'PENDING', status: 'SHIPPED' }), false);
 });
 
 test('warns when a pooled Neon URL has no direct URL', () => {
