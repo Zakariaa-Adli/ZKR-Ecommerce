@@ -10,6 +10,8 @@ import { BrandMarquee } from '@/components/ecommerce/brand-marquee';
 import { FlashDeals } from '@/components/ecommerce/flash-deals';
 import { FaqAccordion } from '@/components/legal/faq-accordion';
 import { getFeaturedProducts, getNewArrivals, getBestSellers, getHomeStats, getFeaturedTestimonials } from '@/services/product.service';
+import { getCategories } from '@/services/category.service';
+import { zkrDepartments, matchDepartmentForCategory } from '@/lib/zkr-departments';
 
 const homeFaqs = [
   {
@@ -50,12 +52,13 @@ export const metadata: Metadata = {
 };
 
 export default async function HomePage() {
-  const [featured, newArrivals, bestSellers, homeStats, testimonials] = await Promise.all([
+  const [featured, newArrivals, bestSellers, homeStats, testimonials, liveCategories] = await Promise.all([
     getFeaturedProducts(),
     getNewArrivals(),
     getBestSellers(),
     getHomeStats(),
     getFeaturedTestimonials(),
+    getCategories(),
   ]);
 
   const showcaseProducts = featured as any[];
@@ -164,6 +167,70 @@ export default async function HomePage() {
                 </div>
               </div>
             ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Department Discovery */}
+      <section className="py-16 md:py-20 border-b border-border">
+        <div className="container mx-auto px-4">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
+            <div>
+              <h2 className="font-editorial text-3xl md:text-4xl text-foreground">
+                Shop by department
+              </h2>
+              <p className="text-sm text-muted-foreground mt-1">
+                Focused collections across technology, audio, home, and daily carry
+              </p>
+            </div>
+            <Link
+              href="/categories"
+              className="text-sm font-medium text-primary hover:underline underline-offset-4"
+            >
+              All departments
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6">
+            {zkrDepartments.slice(0, 4).map((dept) => {
+              const matchedCat = (liveCategories as any[]).find(
+                (c) => matchDepartmentForCategory(c.slug)?.id === dept.id
+              );
+              const href = matchedCat ? `/products?category=${matchedCat.slug}` : '/categories';
+
+              return (
+                <Link
+                  key={dept.id}
+                  href={href}
+                  className="group rounded-xl border border-border bg-card overflow-hidden transition-colors duration-200 hover:border-foreground/25 hover:shadow-premium"
+                >
+                  <div className="relative aspect-[4/3] bg-secondary overflow-hidden">
+                    <Image
+                      src={matchedCat?.image || dept.image}
+                      alt={matchedCat?.name || dept.name}
+                      fill
+                      sizes="(max-width: 1024px) 50vw, 25vw"
+                      className="object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                    />
+                  </div>
+                  <div className="p-4">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <h3 className="font-semibold text-sm text-foreground group-hover:text-primary transition-colors">
+                        {matchedCat ? matchedCat.name : dept.name}
+                      </h3>
+                      {matchedCat && (
+                        <span className="text-xs text-muted-foreground tabular-price">
+                          {matchedCat._count?.products ?? 0}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-muted-foreground mt-1 line-clamp-1">
+                      {dept.subtitle}
+                    </p>
+                  </div>
+                </Link>
+              );
+            })}
           </div>
         </div>
       </section>

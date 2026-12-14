@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import Image from 'next/image';
+import { ZkrMark } from '@/components/brand/zkr-mark';
 
 import {
   Mail,
@@ -82,14 +82,8 @@ export function Footer() {
           {/* Brand */}
           <div className="col-span-2 md:col-span-1">
             <Link href="/" className="flex items-center gap-2.5 mb-3 group w-fit">
-              <div className="relative h-8 w-8 rounded-lg bg-secondary border border-border p-1 transition-colors group-hover:border-foreground/30">
-                <Image
-                  src="/logo.png"
-                  alt="ZKR E-Commerce"
-                  width={24}
-                  height={24}
-                  className="h-full w-full object-contain rounded"
-                />
+              <div className="relative h-8 w-8 rounded-lg bg-secondary border border-border flex items-center justify-center transition-colors group-hover:border-foreground/30">
+                <ZkrMark size={20} />
               </div>
               <span className="font-semibold text-base tracking-tight text-foreground">
                 ZKR Store

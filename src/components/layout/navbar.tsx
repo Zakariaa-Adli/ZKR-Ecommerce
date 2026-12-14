@@ -1,8 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import Image from 'next/image';
 import { usePathname } from 'next/navigation';
+import { ZkrMark } from '@/components/brand/zkr-mark';
 import { useState, useEffect } from 'react';
 import { Search, ShoppingCart, Menu, Heart, Sun, Moon, Scale } from 'lucide-react';
 import { useTheme } from 'next-themes';
@@ -77,15 +77,8 @@ export function Navbar() {
           <div className="flex items-center justify-between h-[68px] gap-4">
             {/* Logo */}
             <Link href="/" className="flex items-center gap-2.5 shrink-0 group">
-              <div className="relative h-9 w-9 rounded-lg bg-secondary border border-border p-1 transition-colors group-hover:border-foreground/30">
-                <Image
-                  src="/logo.png"
-                  alt="ZKR E-Commerce"
-                  width={28}
-                  height={28}
-                  priority
-                  className="h-full w-full object-contain rounded"
-                />
+              <div className="relative h-9 w-9 rounded-lg bg-secondary border border-border flex items-center justify-center transition-colors group-hover:border-foreground/30">
+                <ZkrMark size={22} priority />
               </div>
               <span className="font-semibold text-base hidden sm:block tracking-tight text-foreground">
                 ZKR <span className="text-muted-foreground font-normal">Store</span>

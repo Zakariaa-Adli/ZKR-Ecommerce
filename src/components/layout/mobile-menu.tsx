@@ -1,7 +1,7 @@
 'use client';
 
-import Image from 'next/image';
 import { useRouter, usePathname } from 'next/navigation';
+import { ZkrMark } from '@/components/brand/zkr-mark';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   X,
@@ -81,14 +81,8 @@ export function MobileMenu({ isOpen, onClose }: MobileMenuProps) {
                 onClick={() => navigate('/')}
                 className="flex items-center gap-2.5 group"
               >
-                <div className="relative h-9 w-9 rounded-lg bg-secondary border border-border p-1">
-                  <Image
-                    src="/logo.png"
-                    alt="ZKR Store"
-                    width={24}
-                    height={24}
-                    className="h-full w-full object-contain rounded"
-                  />
+                <div className="relative h-9 w-9 rounded-lg bg-secondary border border-border flex items-center justify-center">
+                  <ZkrMark size={22} />
                 </div>
 
                 <span className="font-semibold text-base tracking-tight text-foreground leading-none">

@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import Image from 'next/image';
+import { ZkrMark } from '@/components/brand/zkr-mark';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Mail, Lock, Loader2 } from 'lucide-react';
@@ -50,14 +50,8 @@ export default function RegisterPage() {
       <div className="w-full max-w-md">
         <Card className="shadow-premium">
           <CardHeader className="text-center space-y-2.5">
-            <div className="mx-auto w-12 h-12 relative rounded-lg bg-secondary border border-border p-1.5">
-              <Image
-                src="/logo.png"
-                alt="ZKR E-Commerce"
-                fill
-                priority
-                className="object-contain p-1"
-              />
+            <div className="mx-auto w-12 h-12 relative rounded-lg bg-secondary border border-border flex items-center justify-center">
+              <ZkrMark size={28} priority />
             </div>
             <CardTitle className="font-editorial text-3xl text-foreground">Create account</CardTitle>
             <CardDescription>Create a ZKR Store account to track orders and save items</CardDescription>

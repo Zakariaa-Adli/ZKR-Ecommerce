@@ -13,32 +13,35 @@ import { Toaster } from "@/components/ui/toaster";
 import "./globals.css";
 
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"),
   title: {
-    default: "ZKR E-Commerce",
-    template: "%s | ZKR E-Commerce",
+    default: "ZKR Store",
+    template: "%s | ZKR Store",
   },
   description:
-    "ZKR E-Commerce — Curated everyday objects, electronics, and essentials with fast shipping and secure checkout.",
+    "ZKR Store — Curated technology, audio, home, and everyday lifestyle essentials with fast shipping and secure checkout.",
   keywords: [
-    "ecommerce",
-    "online store",
-    "shopping",
-    "products",
+    "ZKR Store",
     "ZKR",
+    "electronics",
+    "audio",
+    "lifestyle",
+    "online store",
   ],
   authors: [
     {
-      name: "ZKR E-Commerce",
+      name: "ZKR Store",
     },
   ],
-  creator: "ZKR E-Commerce",
+  creator: "ZKR Store",
   openGraph: {
-    title: "ZKR E-Commerce",
+    title: "ZKR Store",
     description:
-      "Curated everyday objects, electronics, and essentials.",
+      "Curated technology, audio, home, and everyday lifestyle essentials.",
     type: "website",
     locale: "en_US",
-    siteName: "ZKR E-Commerce",
+    siteName: "ZKR Store",
+    images: ["/og-image.jpg"],
   },
   robots: {
     index: true,
