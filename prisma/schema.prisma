@@ -3,8 +3,12 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  // Runtime uses the pooled Neon connection.
+  url       = env("DATABASE_URL")
+  // Migrations need a direct (unpooled) connection on Neon. Prisma CLI uses
+  // this value instead of the pooled URL when one is configured.
+  directUrl = env("DIRECT_URL")
 }
 
 // ═══════════════════════════════════════════════════════════

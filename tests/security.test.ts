@@ -37,6 +37,7 @@ import {
   pruneRateLimitStore,
 } from '../src/lib/rate-limit-core';
 import { getClientIp } from '../src/lib/request-ip';
+import { validateEnv } from '../src/lib/env';
 
 const activeVerified = {
   password: 'hashed-password',
@@ -398,4 +399,64 @@ test('employees cannot read revenue analytics', () => {
   assert.equal(hasPermission('EMPLOYEE', 'analytics:read'), false);
   assert.equal(hasPermission('MANAGER', 'analytics:read'), true);
   assert.equal(hasPermission('CUSTOMER', 'analytics:read'), false);
+});
+
+// ---------------------------------------------------------------------------
+// Environment validation
+// ---------------------------------------------------------------------------
+
+const validEnv = {
+  DATABASE_URL: 'postgresql://user:pass@localhost:5432/db?schema=public',
+  AUTH_SECRET: 'a'.repeat(40),
+  NEXTAUTH_URL: 'http://localhost:3000',
+};
+
+test('accepts a complete development environment', () => {
+  assert.deepEqual(validateEnv(validEnv), []);
+});
+
+test('rejects a missing database URL', () => {
+  const issues = validateEnv({ ...validEnv, DATABASE_URL: '' });
+
+  assert.equal(issues.some((i) => i.key === 'DATABASE_URL' && i.severity === 'error'), true);
+});
+
+test('rejects a non-PostgreSQL database URL', () => {
+  const issues = validateEnv({ ...validEnv, DATABASE_URL: 'mysql://x' });
+
+  assert.equal(issues.some((i) => i.key === 'DATABASE_URL'), true);
+});
+
+test('rejects a missing auth secret', () => {
+  const issues = validateEnv({ ...validEnv, AUTH_SECRET: '' });
+
+  assert.equal(issues.some((i) => i.key === 'AUTH_SECRET'), true);
+});
+
+test('requires a strong secret and public URL in production', () => {
+  const issues = validateEnv(
+    { ...validEnv, AUTH_SECRET: 'short', NEXTAUTH_URL: '' },
+    { production: true }
+  );
+
+  assert.equal(issues.some((i) => i.key === 'AUTH_SECRET'), true);
+  assert.equal(issues.some((i) => i.key === 'NEXTAUTH_URL'), true);
+});
+
+test('warns about half-configured optional integrations', () => {
+  const issues = validateEnv({ ...validEnv, GOOGLE_CLIENT_ID: 'id' });
+
+  assert.equal(
+    issues.some((i) => i.key === 'GOOGLE_CLIENT_SECRET' && i.severity === 'warning'),
+    true
+  );
+});
+
+test('warns when a pooled Neon URL has no direct URL', () => {
+  const issues = validateEnv({
+    ...validEnv,
+    DATABASE_URL: 'postgresql://user:pass@ep-x-pooler.eu.aws.neon.tech/db',
+  });
+
+  assert.equal(issues.some((i) => i.key === 'DIRECT_URL' && i.severity === 'warning'), true);
 });

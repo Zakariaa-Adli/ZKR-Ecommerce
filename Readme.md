@@ -245,9 +245,9 @@ git clone <YOUR_REPOSITORY_URL>
 cd ZKR-Ecommerce
 npm install
 cp .env.example .env
-npm run db:generate
-npm run db:push
-npm run db:seed
+# Fill DATABASE_URL and AUTH_SECRET, then:
+npm run db:deploy      # apply versioned migrations
+npm run db:seed        # optional local demo catalog
 npm run dev
 ```
 
@@ -265,6 +265,9 @@ NEXTAUTH_URL="http://localhost:3000"
 
 # Application
 NEXT_PUBLIC_APP_URL="http://localhost:3000"
+
+# Neon: direct (unpooled) URL used by migrations
+DIRECT_URL="postgresql://USER:PASSWORD@HOST/DATABASE"
 
 # Stripe (optional for checkout)
 STRIPE_SECRET_KEY="sk_test_..."
@@ -322,27 +325,48 @@ npm run build        # Production build
 
 ## Database Setup
 
+The schema is versioned in `prisma/migrations/`. Do not use `db push` on a
+real database; it bypasses the migration history.
+
+### Neon PostgreSQL
+
+1. Create a project at [neon.tech](https://neon.tech).
+2. Copy the **pooled** connection string into `DATABASE_URL`.
+3. Copy the **direct** connection string into `DIRECT_URL` (migrations only).
+4. Apply the migrations:
+
+```bash
+npm run db:deploy    # prisma migrate deploy — production and staging
+```
+
+For local development, `npm run db:migrate` creates a new migration after a
+schema change and applies it.
+
+### Commands
+
 ```bash
 npm run db:generate   # Generate Prisma client
-npm run db:push       # Push schema to database
+npm run db:migrate    # Create and apply a migration (development)
+npm run db:deploy     # Apply existing migrations (production)
+npm run db:status     # Show migration status
 npm run db:studio     # Open Prisma Studio
-npm run db:seed       # Seed demo data
+npm run db:seed       # Seed demo data (local only)
+npm run test:db       # Database smoke tests (skips without DATABASE_URL)
 ```
+
+### Safe seeding
+
+The seed refuses to run with `NODE_ENV=production`. It does not delete an
+existing catalog unless `SEED_RESET_CATALOG=true` and `DATABASE_URL` points to
+localhost. It never promotes an existing account to an admin role.
 
 ### Models
 
-- User (with roles: CUSTOMER, EMPLOYEE, MANAGER, ADMIN, SUPER_ADMIN)
-- Product
-- Category
-- Order
-- OrderItem
-- Cart
-- Wishlist
-- Compare
-- Review
-- Address
-- PasswordResetToken
-- EmailVerificationToken
+The schema covers users and accounts, catalog (categories, brands, tags,
+products, images, variants), cart and wishlist, orders and order items,
+reviews and ratings, coupons and flash sales, addresses and invoices,
+notifications, activity and security logs, CMS pages, blog posts, newsletter,
+contact messages, roles, settings and media.
 
 ---
 
@@ -355,7 +379,8 @@ npm run db:seed       # Seed demo data
 - Protected routes via middleware
 - Server-side re-verification in sensitive actions
 - Forgot/reset password with single-use tokens (1-hour expiry)
-- "Remember me" functionality
+- Password-reset tokens are separate from email-verification tokens
+- Login, registration and reset endpoints are rate limited
 
 ---
 
