@@ -161,8 +161,9 @@ function ProductCardInner({ product }: ProductCardProps) {
     }
   };
 
-  const rating = product.averageRating || 4.5;
   const reviewCount = product._count?.ratings || 0;
+  // Never invent a rating. Products without reviews show no stars.
+  const rating = reviewCount > 0 ? Number(product.averageRating) || 0 : 0;
 
   const lowStock = typeof product.stock === 'number' && product.stock > 0 && product.stock <= 5;
   const outOfStock = typeof product.stock === 'number' && product.stock <= 0;
