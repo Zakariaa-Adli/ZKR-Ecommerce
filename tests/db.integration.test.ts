@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { PrismaClient } from '@prisma/client';
 
 /**
  * Database smoke tests.
@@ -15,7 +16,7 @@ const skip = databaseUrl
   : 'DATABASE_URL is not configured; database tests skipped.';
 
 test('database connection and schema are reachable', { skip }, async () => {
-  const { default: prisma } = await import('../src/lib/prisma');
+  const prisma = new PrismaClient();
 
   try {
     const [users, products, orders] = await Promise.all([
@@ -33,7 +34,7 @@ test('database connection and schema are reachable', { skip }, async () => {
 });
 
 test('email uniqueness is enforced by the database', { skip }, async () => {
-  const { default: prisma } = await import('../src/lib/prisma');
+  const prisma = new PrismaClient();
   const email = `integration-${Date.now()}@example.invalid`;
 
   try {

@@ -132,3 +132,44 @@ validation, cart ownership and order/payment policy. Database tests live in
 
 A passing TypeScript check does not prove runtime behaviour. Every claim about
 unverified runtime behaviour must say it is unverified.
+
+---
+
+## Neon and migration history (2026-12-14)
+
+**The live database predates the committed migrations.** The `production`
+branch was created in June 2026 while `prisma/migrations/` was gitignored, so
+it recorded a single migration named `20260621095157_init`. The folder was
+later recreated as a new baseline (`20261214000000_init`), so the recorded name
+and the repo name diverged. `prisma migrate deploy` would have tried to create
+existing tables.
+
+**Measure the drift before touching history.**
+`prisma migrate diff --from-url <direct> --to-schema-datamodel prisma/schema.prisma`
+showed exactly one difference: the nullable `users.passwordChangedAt` column.
+That proved the live schema matched the repo baseline and that no destructive
+change was pending.
+
+**Reconciliation used, and why.** The single history row was renamed to the
+repo baseline name and given the SHA-256 checksum of the baseline file. This
+keeps one honest "init applied" record instead of deleting history or
+baselining blindly. The row was backed up first. Then `migrate deploy` applied
+only the additive migration. Do not repeat this unless the same evidence
+(single legacy row, empty drift except the pending migration) is reproduced.
+
+**Never run `db push` or `migrate reset` on this branch.** It holds real
+catalog and user data and there is no second branch to fall back to.
+
+**`NODE_ENV` must stay out of `.env.local`.** Next.js sets it per command.
+A file value of `development` leaks into `next build`, mixes the dev and prod
+React runtimes and fails prerendering with
+`Cannot read properties of null (reading 'useContext')`.
+
+**Neon compute suspends when idle.** A cold connection returns `P1001`. Start
+the endpoint through the Neon MCP tool or retry. The direct host is also
+unreachable over IPv6 from this machine, so the first CLI attempt can fail
+before IPv4 is used.
+
+**Database tests import `PrismaClient` directly.** Importing
+`src/lib/prisma` through `tsx` in a test returns a module namespace whose
+default export is not the client instance. The app itself is unaffected.

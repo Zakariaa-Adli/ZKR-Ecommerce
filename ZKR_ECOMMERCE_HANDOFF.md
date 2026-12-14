@@ -2,8 +2,7 @@
 
 **Last updated:** 2026-12-14
 **Branch:** `master` (tracking `origin/master`)
-**Latest commit:** `9387bdd`
-**Working tree:** clean
+**Working tree:** clean except the untracked `.agents/` folder (see below)
 
 ---
 
@@ -20,58 +19,72 @@
    atomic stock guards, paid-only order confirmation, idempotent webhook,
    stock release on expired sessions, refund handling.
 5. Storefront: live about-page figures, no default fake ratings.
+6. **Neon connected.** Migrations applied to the real `production` branch,
+   drift empty, data intact, production build passes, database-backed pages
+   render live data.
 
 ## What is not complete
 
-- No database has been connected and no migration has been applied.
-- No Stripe, Resend or OAuth credentials are configured; those flows are not
-  executed.
+- Stripe, Resend and OAuth are not configured; those flows are not executed.
 - Reviews are read-only; submission and moderation do not exist.
 - Most admin sections are honest "coming soon" placeholders.
 - No browser or responsive testing.
 - No design-system pass.
 
-## Files changed in this mission
+## Current database state
 
-| Area | Files |
+| Item | Value |
 | ---- | ----- |
-| Auth policy | `src/lib/auth.ts`, `src/lib/auth-policy.ts`, `src/lib/authz.ts`, `src/lib/permissions.ts`, `src/lib/auth-rate-limit.ts`, `src/lib/rate-limit-core.ts`, `src/lib/request-ip.ts`, `src/lib/token-purpose.ts`, `src/types/next-auth.d.ts` |
-| Auth flows | `src/services/auth.service.ts`, `src/services/user.service.ts`, `src/app/api/auth/forgot-password/route.ts`, `src/app/api/auth/reset-password/route.ts` |
-| Admin | `src/app/(admin)/admin/layout.tsx`, `admin/page.tsx`, `admin/[...section]/page.tsx`, product/order/customer pages, `src/components/admin/sidebar.tsx`, `src/components/layout/profile-dropdown.tsx`, `src/services/admin-*.service.ts` |
-| Cart | `src/lib/cart-ownership.ts`, `src/services/cart.service.ts` |
-| Database | `prisma/schema.prisma`, `prisma/migrations/**`, `prisma/seed.ts`, `src/lib/prisma.ts`, `src/lib/env.ts`, `src/instrumentation.ts` |
-| Checkout | `src/lib/order-policy.ts`, `src/services/order.service.ts`, `src/app/api/webhooks/stripe/route.ts`, `src/app/api/checkout/route.ts` |
-| Storefront | `src/app/(public)/about/page.tsx`, `src/components/ecommerce/product-card.tsx` |
-| Docs | `ZKR_ECOMMERCE_AUDIT.md`, `ZKR_ECOMMERCE_PHASE1_BATCH1_REPORT.md`, `ZKR_ECOMMERCE_PROGRESS.md`, `ZKR_ECOMMERCE_ENGINEERING_LOG.md`, `ZKR_ECOMMERCE_HANDOFF.md`, `ZKR_ECOMMERCE_FINAL_REPORT.md` |
-| Tests | `tests/security.test.ts`, `tests/db.integration.test.ts` |
+| Neon project | `ZKR-Ecommerce` / `holy-shadow-24489112` |
+| Branch | `production` / `br-fragrant-fog-at5qes90` |
+| Endpoint | `ep-late-dust-atqusmju` (suspends when idle) |
+| Database | `neondb`, PostgreSQL 18.7 |
+| Migrations | `20261214000000_init`, `20261214000100_password_changed_at` — both applied |
+| Drift | None |
+| Data | 3 users, 32 products, 13 categories, 3 pages, 0 orders |
+
+The live database originally recorded a single migration named
+`20260621095157_init` from a gitignored era. That one row was aligned to the
+repo baseline after measuring the drift (only `users.passwordChangedAt` was
+missing). See `ZKR_NEON_CONNECTION_REPORT.md`.
+
+## Local environment
+
+`.env.local` exists and is gitignored. It holds the pooled and direct Neon
+URLs, `NEXTAUTH_URL`, `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_APP_NAME` and a
+generated `AUTH_SECRET` / `NEXTAUTH_SECRET`.
+
+**Do not add `NODE_ENV` to `.env.local`.** It overrides the value Next.js sets
+for `next build` and breaks prerendering with
+`Cannot read properties of null (reading 'useContext')`.
+
+Load it in a shell with:
+
+```bash
+set -a; . ./.env.local; set +a
+```
 
 ## Verify the project
 
 ```bash
 npm install
-npm test          # 56 unit tests, no database needed
+npm test            # 56 unit tests, no database needed
 npm run lint
 npx tsc --noEmit
-DATABASE_URL=postgresql://u:p@localhost:5432/db \
-DIRECT_URL=postgresql://u:p@localhost:5432/db \
-  npx prisma validate
-```
-
-With a real database:
-
-```bash
-npm run db:deploy
-npm run test:db
-npm run build
+set -a; . ./.env.local; set +a
+npm run db:status   # expect "Database schema is up to date!"
+npm run test:db     # 2 tests against the real Neon database
+npm run build       # 47 routes
 npm run dev
 ```
 
 ## Blockers
 
-- `DATABASE_URL` and `DIRECT_URL` are not configured.
-- No PostgreSQL server or Docker on this machine.
 - `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `RESEND_API_KEY`,
-  `AUTH_SECRET` are not configured.
+  `GOOGLE_*`, `GITHUB_*` are not configured.
+- The direct Neon host is unreachable over IPv6 from this machine. The first
+  Prisma CLI call can fail with `P1001`; retry it.
+- Only one Neon branch exists, so local work uses production data.
 
 ## Do not regress
 
@@ -81,3 +94,22 @@ npm run dev
 - Do not use one token for both verification and password reset.
 - Do not let the seed promote an existing account.
 - Do not show a rating for a product without ratings.
+- Do not run `prisma db push`, `migrate reset` or manual DDL against the
+  `production` branch.
+- Do not commit `.env.local` or any connection string.
+
+## `.agents/`
+
+`.agents/mcp.json` (public MCP URL only) and `.agents/skills/` (seven official
+Neon skill documents) are committed so a fresh clone keeps the same agent
+setup. They contain no credentials. The user-level
+`C:\Users\admin\.agents\mcp.json` is outside the repo and is not touched.
+
+## Next steps
+
+1. Stage B: exercise registration, verification, login, logout, password
+   reset, password change and suspension against the real database.
+2. Stage C: Stripe test mode once keys exist. Decide the stock-release policy
+   for a missing webhook.
+3. Stage D: storefront review of search, filter, sort, cart, checkout,
+   account, order history and mobile layout.

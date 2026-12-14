@@ -2,16 +2,17 @@
 
 **Updated:** 2026-12-14
 **Branch:** `master`
-**Latest verified commit:** `9387bdd`
-**Remote:** `origin/master` — pushed and verified (`git status -sb` shows no ahead/behind)
+**Latest verified commit:** see `git log -1` (this file is committed with it)
+**Remote:** `origin/master`
 
 ---
 
 ## Current state
 
-The security and data foundations are in place. The app is **not production
-ready yet**: no database is connected, no migration has been applied, and the
-production build cannot finish without `DATABASE_URL`.
+The application now runs against the real Neon database. Migrations are
+applied, the production build succeeds, and the database-backed pages render
+live data. Payments and email are still unverified because no Stripe or Resend
+credentials exist.
 
 ---
 
@@ -24,59 +25,29 @@ production build cannot finish without `DATABASE_URL`.
 | 3 | `15f14c3` | Session revocation after password change/reset, resend verification |
 | 4 | `e57a813` | Payment-safe checkout, idempotent webhooks, atomic stock, stock release |
 | 5 | `9387bdd` | Live store figures instead of invented trust signals |
+| 6 | `ab926d4` | Documentation and commit-attribution cleanup |
+| 7 | this commit | Neon connection, migration reconciliation, real database verification |
 
-### 1. Security foundation
+### 7. Neon connection and real database
 
-- Credentials login rejects unverified, suspended and deleted accounts.
-- Email is normalized on login, registration and password reset.
-- JWT role/status refresh from the database (at most every 60 seconds).
-- Shared permission matrix (`src/lib/permissions.ts`) used by middleware,
-  layout, sidebar and server actions.
-- `analytics:read` separates revenue analytics from `EMPLOYEE` read access.
-- Admin write controls are hidden from read-only roles.
-- Cart item update/delete are scoped to the authenticated user's cart.
-- Seed requires explicit configuration; it never promotes an existing account
-  and preserves the catalog unless `SEED_RESET_CATALOG=true` on localhost.
-- Password-reset and email-verification tokens are purpose-tagged and cannot
-  be used for each other.
-- Login, registration, resend, forgot and reset are rate limited (Redis when
-  `REDIS_URL` is set, bounded in-memory window otherwise).
+- Neon MCP verified against project `ZKR-Ecommerce`
+  (`holy-shadow-24489112`), branch `production` (`br-fragrant-fog-at5qes90`).
+- Prisma connected with pooled `DATABASE_URL` and direct `DIRECT_URL` in a
+  gitignored `.env.local`.
+- The live database already held the full schema and real data. Its single
+  recorded migration used an old name that was not in the repo.
+- Drift was measured: only `users.passwordChangedAt` was missing.
+- The single history row was aligned to the repo baseline, then
+  `prisma migrate deploy` applied `20261214000100_password_changed_at`.
+- Data unchanged: 3 users, 32 products, 13 categories, 3 pages, 0 orders.
+- `prisma migrate status` reports the schema is up to date and the drift diff
+  is empty.
+- `npm run build` now succeeds for all 47 routes, including `/about` and
+  `/sitemap.xml`.
+- Fixed the database test import so it uses `PrismaClient` directly.
+- Removed `NODE_ENV` from `.env.local`; it broke the production build.
 
-### 2. Database foundation
-
-- `prisma/migrations/20261214000000_init/migration.sql` — full initial schema.
-- `prisma/migrations/20261214000100_password_changed_at/migration.sql`.
-- Migrations are no longer gitignored.
-- `DATABASE_URL` (pooled) plus optional `DIRECT_URL` (migrations).
-- `src/lib/env.ts` + `src/instrumentation.ts` report configuration problems
-  with exact variable names at server start.
-- `tests/db.integration.test.ts` runs when `DATABASE_URL` is set and skips
-  otherwise.
-
-### 3. Account lifecycle
-
-- Password change/reset stores `passwordChangedAt`.
-- JWTs issued before that time are rejected.
-- Password change signs the user out.
-- Resend verification action and button on the login page.
-- Registration reports whether the verification email was actually sent.
-
-### 4. Checkout and payments
-
-- Client prices are ignored; products and variants are re-read from the DB.
-- Duplicate cart lines are merged; quantity must be a whole number 1–100.
-- Stock decrement uses a conditional `updateMany` (`stock >= quantity`), so
-  concurrent checkouts cannot oversell.
-- Orders are confirmed only when Stripe reports `payment_status = paid`.
-- Webhook transitions are state-guarded and idempotent.
-- Expired/failed unpaid sessions release reserved stock.
-- `charge.refunded` marks a paid order refunded.
-- Order confirmation email is sent after payment, not at order creation.
-
-### 5. Storefront honesty
-
-- About page shows live product, category, delivered-order and rating counts.
-- Product cards show no stars unless the product has real ratings.
+Details: `ZKR_NEON_CONNECTION_REPORT.md`.
 
 ---
 
@@ -85,71 +56,57 @@ production build cannot finish without `DATABASE_URL`.
 | Check | Result |
 | ----- | ------ |
 | `npm test` | 56 passed, 0 failed |
+| `npm run test:db` | 2 passed, 0 failed (real Neon) |
 | `npm run lint` | Passed |
 | `npx tsc --noEmit` | Passed |
-| `DATABASE_URL=... DIRECT_URL=... npx prisma validate` | Passed |
-| `npx prisma generate` | Passed |
-| `git diff --check` | Passed before each commit |
-| `npm run build` | Blocked — no `DATABASE_URL` in this environment |
-| `npm run test:db` | Blocked — no PostgreSQL/Neon and no Docker |
-| Browser/UI checks | Not performed |
+| `npm run build` | Passed, 47 routes |
+| `prisma migrate status` | Up to date |
+| `prisma migrate diff` | Empty |
+| Route smoke test (`/`, `/products`, `/about`, `/categories`, `/sitemap.xml`, `/login`, `/cart`, `/track-order`) | All HTTP 200 |
+| Browser interaction | Not performed |
+| Stripe / Resend / OAuth | Not tested, no credentials |
 
 ---
 
-## Pending milestones
+## Remaining roadmap
 
-Follow the order in the mission roadmap:
-
-1. **Stage C remainder** — apply migrations, run real auth/database tests,
-   verify OAuth with credentials.
-2. **Stage D remainder** — Stripe end-to-end with test keys and webhook
-   forwarding; refund/cancel policy decisions; expired-checkout cleanup.
-3. **Stage E** — responsive review of storefront, loading/empty/error states,
-   remove remaining demo-catalog fallbacks once the real catalog is seeded.
-4. **Stage F** — real review submission (currently read-only), moderation,
-   purchase verification.
-5. **Stage G** — admin placeholders: categories, brands, inventory, coupons,
-   reviews, pages, settings, employees, roles, logs.
-6. **Stage H** — design-system pass after the flows are stable.
-7. **Stage I** — browser tests for critical journeys, dependency audit,
-   release report.
+1. **Stage B** — authentication flows against the real database: register,
+   verify, login, logout, forgot/reset, password change, suspension. Email
+   steps stay blocked without `RESEND_API_KEY`.
+2. **Stage C** — Stripe test-mode checkout and webhooks. Blocked without keys.
+   Decide the stock-release policy for a missing webhook.
+3. **Stage D** — storefront review: search, filter, sort, cart, checkout,
+   account, order history, empty/loading/error states, mobile layout.
+4. **Stage E** — review submission, moderation, purchase verification.
+5. **Stage F** — admin sections beyond products, orders and customers.
+6. **Stage G** — design-system pass.
+7. **Stage H** — browser tests, dependency audit, release report.
 
 ---
 
 ## Known blockers and risks
 
-- **No database:** migrations are not applied. `npm run db:deploy` must run
-  against Neon before the app can start.
-- **No Stripe/Resend keys:** payments, webhooks and emails are untested.
-- **Webhook required:** without `STRIPE_WEBHOOK_SECRET`, orders stay PENDING
-  and reserved stock is never released.
+- **No Stripe keys.** Checkout and webhook behaviour is code-reviewed only.
+- **No Resend key.** Verification and reset emails cannot be sent.
+- **No OAuth credentials.** Google and GitHub sign-in stay disabled.
+- **One branch only.** Local work runs against the `production` branch data.
+  Create a Neon branch before risky data work.
+- **Direct host IPv6 is unreachable here.** The first Prisma CLI call can fail
+  with `P1001`; retry it.
+- **Compute suspends when idle.** Start the endpoint or retry the connection.
 - **Rate limits without Redis are per process.**
-- **Password-change revocation** takes effect within the 60-second JWT refresh
-  window for navigation; server actions re-read the database.
-- **Legacy email rows** may still have uppercase addresses; a case-insensitive
-  unique index needs a data migration.
-- **Login rate limit is per email**, so an attacker can temporarily block one
-  account (30 requests per 5 minutes per IP still applies).
+- **Legacy email rows** may still have uppercase addresses.
 
 ---
 
 ## Exact next actions
 
 ```bash
-# 1. Connect Neon
-#    DATABASE_URL = pooled connection
-#    DIRECT_URL   = direct connection
-npm run db:deploy
+# Load the local environment (gitignored)
+set -a; . ./.env.local; set +a
+
+npm run db:status      # expect "Database schema is up to date!"
 npm run test:db
-
-# 2. Configure secrets in .env (see .env.example)
-#    AUTH_SECRET, NEXTAUTH_URL, NEXT_PUBLIC_APP_URL
-#    STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, RESEND_API_KEY
-
-# 3. Seed a local/dev database (optional)
-SEED_ADMIN_EMAIL=... SEED_ADMIN_PASSWORD=... npm run db:seed
-
-# 4. Verify
 npm test
 npm run lint
 npx tsc --noEmit
@@ -157,6 +114,6 @@ npm run build
 npm run dev
 ```
 
-Then test in a browser: register → verify → login, admin permission
-boundaries, checkout with a Stripe test card, and the webhook with
-`stripe listen --forward-to localhost:3000/api/webhooks/stripe`.
+Then continue with Stage B: exercise registration, verification, login,
+password reset and suspension against the real database. Stripe work needs
+test keys and `stripe listen --forward-to localhost:3000/api/webhooks/stripe`.
