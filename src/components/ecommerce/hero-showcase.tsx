@@ -9,7 +9,6 @@ import {
   ChevronRight,
   Star,
   Heart,
-  ArrowRight,
   Truck,
 } from 'lucide-react';
 
@@ -148,25 +147,25 @@ export function HeroShowcase({ products }: { products: ShowcaseProduct[] }) {
       ref={containerRef}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
-      className="relative rounded-[28px] border border-foreground/[0.08] bg-foreground/[0.02] backdrop-blur-xl p-3 shadow-premium"
+      className="relative rounded-2xl border border-border bg-card overflow-hidden shadow-premium"
     >
-      <div className="relative rounded-3xl overflow-hidden bg-muted aspect-[16/9] md:aspect-[16/7.5]">
+      <div className="relative overflow-hidden bg-secondary/40 min-h-[420px] md:min-h-[380px]">
         <AnimatePresence initial={false} custom={direction} mode="wait">
           <motion.div
             key={product.id}
             custom={direction}
-            initial={{ opacity: 0, x: direction > 0 ? 60 : -60 }}
+            initial={{ opacity: 0, x: direction > 0 ? 32 : -32 }}
             animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: direction > 0 ? -60 : 60 }}
-            transition={{ duration: 0.45, ease: [0.19, 1, 0.22, 1] }}
+            exit={{ opacity: 0, x: direction > 0 ? -32 : 32 }}
+            transition={{ duration: 0.35, ease: [0.19, 1, 0.22, 1] }}
             drag="x"
             dragConstraints={{ left: 0, right: 0 }}
-            dragElastic={0.2}
+            dragElastic={0.15}
             onDragEnd={handleDragEnd}
-            className="absolute inset-0 grid grid-cols-1 md:grid-cols-2 cursor-grab active:cursor-grabbing"
+            className="grid grid-cols-1 md:grid-cols-2 min-h-[420px] md:min-h-[380px] cursor-grab active:cursor-grabbing"
           >
             {/* Image */}
-            <div className="relative h-full min-h-[220px] order-1 md:order-2">
+            <div className="relative h-64 md:h-full min-h-[240px] order-1 md:order-2 bg-secondary">
               <Image
                 src={image}
                 alt={product.name}
@@ -176,87 +175,87 @@ export function HeroShowcase({ products }: { products: ShowcaseProduct[] }) {
                 className="object-cover select-none"
                 draggable={false}
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/40 md:from-transparent md:bg-gradient-to-l md:via-transparent md:to-transparent" />
 
-              <div className="absolute top-4 left-4 flex flex-col gap-1.5">
+              <div className="absolute top-3.5 left-3.5 flex flex-col gap-1.5">
                 {discount > 0 && (
                   <Badge variant="accent" size="sm">-{discount}%</Badge>
                 )}
                 {product.isNew && <Badge variant="success" size="sm">New</Badge>}
-                {product.isFeatured && <Badge size="sm">Featured</Badge>}
+                {product.isFeatured && <Badge variant="secondary" size="sm">Featured</Badge>}
               </div>
 
               <button
+                type="button"
                 onClick={handleWishlist}
                 aria-label={inWishlist ? 'Remove from wishlist' : 'Add to wishlist'}
-                className="absolute top-4 right-4 h-9 w-9 rounded-full bg-foreground/[0.08] backdrop-blur-md border border-foreground/[0.1] flex items-center justify-center text-white hover:bg-foreground/[0.14] transition-colors"
+                className="absolute top-3.5 right-3.5 h-9 w-9 rounded-lg bg-background/85 backdrop-blur-md border border-border flex items-center justify-center text-foreground hover:bg-background transition-colors"
               >
                 <Heart className={`w-4 h-4 ${inWishlist ? 'fill-accent text-accent' : ''}`} />
               </button>
             </div>
 
             {/* Content */}
-            <div className="relative order-2 md:order-1 p-6 md:p-10 flex flex-col justify-center gap-3 bg-card">
-              {product.category?.name && (
-                <p className="text-xs uppercase tracking-wide text-muted-foreground font-medium">
-                  {product.category.name}
-                </p>
-              )}
-
-              <h3 className="text-2xl md:text-3xl font-bold text-foreground leading-tight line-clamp-2">
-                {product.name}
-              </h3>
-
-              {product.description && (
-                <p className="text-sm text-muted-foreground line-clamp-2 max-w-md">
-                  {product.description}
-                </p>
-              )}
-
-              <div className="flex items-center gap-2">
-                <div className="flex items-center gap-0.5">
-                  {Array.from({ length: 5 }).map((_, i) => (
-                    <Star
-                      key={i}
-                      className={`w-3.5 h-3.5 ${
-                        i < Math.round(rating) ? 'fill-warm text-warm' : 'text-muted-foreground'
-                      }`}
-                    />
-                  ))}
-                </div>
-                {reviewCount > 0 && (
-                  <span className="text-xs text-muted-foreground">({reviewCount})</span>
+            <div className="relative order-2 md:order-1 p-6 md:p-8 flex flex-col justify-between gap-4 bg-card">
+              <div className="space-y-2.5">
+                {product.category?.name && (
+                  <p className="text-xs text-muted-foreground font-medium">
+                    {product.category.name}
+                  </p>
                 )}
-                <span className={`text-xs font-medium ${inStock ? 'text-success' : 'text-accent'}`}>
-                  {inStock ? 'In Stock' : 'Out of Stock'}
-                </span>
-              </div>
 
-              <div className="flex items-center gap-2.5">
-                <span className="text-2xl font-bold text-warm">{formatPrice(product.price)}</span>
-                {product.compareAtPrice && (
-                  <span className="text-sm text-muted-foreground line-through">
-                    {formatPrice(product.compareAtPrice)}
+                <h3 className="text-xl md:text-2xl font-semibold text-foreground leading-snug line-clamp-2">
+                  {product.name}
+                </h3>
+
+                {product.description && (
+                  <p className="text-sm text-muted-foreground line-clamp-2">
+                    {product.description}
+                  </p>
+                )}
+
+                <div className="flex items-center gap-3 pt-1">
+                  {reviewCount > 0 && (
+                    <div className="flex items-center gap-1 text-xs text-muted-foreground tabular-price">
+                      <Star className="w-3.5 h-3.5 fill-warm text-warm" />
+                      <span className="font-medium text-foreground">{rating.toFixed(1)}</span>
+                      <span>({reviewCount})</span>
+                    </div>
+                  )}
+                  <span className={`text-xs font-medium ${inStock ? 'text-emerald-700 dark:text-emerald-400' : 'text-accent'}`}>
+                    {inStock ? 'In stock' : 'Out of stock'}
                   </span>
-                )}
+                </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-3 pt-2">
-                <Button onClick={handleShopNow} disabled={!inStock}>
-                  Shop Now <ArrowRight className="w-4 h-4" />
-                </Button>
+              <div className="space-y-4">
+                <div className="flex items-baseline gap-2.5">
+                  <span className="text-2xl font-semibold text-foreground tabular-price">
+                    {formatPrice(product.price)}
+                  </span>
+                  {product.compareAtPrice && (
+                    <span className="text-sm text-muted-foreground line-through tabular-price">
+                      {formatPrice(product.compareAtPrice)}
+                    </span>
+                  )}
+                </div>
 
-                {isDemo ? (
-                  <Button variant="outline" asChild>
-                    <Link href={`/products?category=${product.category?.slug ?? ''}`}>
-                      Browse Similar
-                    </Link>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <Button onClick={handleShopNow} disabled={!inStock}>
+                    Add to cart
                   </Button>
-                ) : (
-                  <Button variant="outline" asChild>
-                    <Link href={`/products/${product.slug}`}>View Details</Link>
-                  </Button>
-                )}
+
+                  {isDemo ? (
+                    <Button variant="outline" asChild>
+                      <Link href={`/products?category=${product.category?.slug ?? ''}`}>
+                        Browse category
+                      </Link>
+                    </Button>
+                  ) : (
+                    <Button variant="outline" asChild>
+                      <Link href={`/products/${product.slug}`}>View details</Link>
+                    </Button>
+                  )}
+                </div>
               </div>
 
               <div className="flex items-center gap-1.5 text-xs text-muted-foreground pt-1">
@@ -271,16 +270,18 @@ export function HeroShowcase({ products }: { products: ShowcaseProduct[] }) {
         {count > 1 && (
           <>
             <button
+              type="button"
               onClick={goPrev}
               aria-label="Previous product"
-              className="absolute left-3 top-1/2 -translate-y-1/2 z-10 h-9 w-9 rounded-full bg-foreground/[0.08] backdrop-blur-md border border-foreground/[0.1] flex items-center justify-center text-white hover:bg-foreground/[0.16] transition-colors"
+              className="absolute left-3 top-1/2 -translate-y-1/2 z-10 h-9 w-9 rounded-lg bg-background/85 backdrop-blur-md border border-border flex items-center justify-center text-foreground hover:bg-background shadow-sm transition-colors"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
             <button
+              type="button"
               onClick={goNext}
               aria-label="Next product"
-              className="absolute right-3 top-1/2 -translate-y-1/2 z-10 h-9 w-9 rounded-full bg-foreground/[0.08] backdrop-blur-md border border-foreground/[0.1] flex items-center justify-center text-white hover:bg-foreground/[0.16] transition-colors"
+              className="absolute right-3 top-1/2 -translate-y-1/2 z-10 h-9 w-9 rounded-lg bg-background/85 backdrop-blur-md border border-border flex items-center justify-center text-foreground hover:bg-background shadow-sm transition-colors"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
@@ -290,7 +291,7 @@ export function HeroShowcase({ products }: { products: ShowcaseProduct[] }) {
 
       {/* Pagination dots */}
       {count > 1 && (
-        <div className="flex items-center justify-center gap-1.5 pt-4 pb-1 overflow-x-auto">
+        <div className="flex items-center justify-center gap-1.5 py-3 bg-card border-t border-border overflow-x-auto">
           {products.map((p, i) => (
             <button
               key={p.id}

@@ -4,7 +4,6 @@ import { memo } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { Heart, ShoppingCart, Star, Eye, Scale } from 'lucide-react';
-import { motion } from 'framer-motion';
 
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -178,28 +177,19 @@ function ProductCardInner({ product }: ProductCardProps) {
     : `/products/${product.slug}`;
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      whileHover={{ y: -4, rotateX: 2, rotateY: -2 }}
-      transition={{ duration: 0.3 }}
-      style={{ perspective: 1000 }}
-      className="group relative rounded-3xl border border-foreground/[0.08] bg-foreground/[0.02] p-3 shadow-premium transition-colors duration-300 [transform-style:preserve-3d] hover:border-foreground/[0.14] hover:shadow-glow"
-    >
-      <div className="relative aspect-square rounded-2xl overflow-hidden bg-muted mb-3">
-        <Link href={detailHref}>
+    <div className="group relative rounded-xl border border-border bg-card p-3 transition-colors duration-200 hover:border-foreground/20 hover:shadow-premium">
+      <div className="relative aspect-square rounded-lg overflow-hidden bg-secondary mb-3">
+        <Link href={detailHref} className="block h-full w-full">
           <Image
             src={image}
             alt={product.name}
             fill
             sizes="(max-width:768px) 50vw,25vw"
-            className="object-cover group-hover:scale-110 transition-transform duration-500 ease-out"
+            className="object-cover group-hover:scale-[1.03] transition-transform duration-300 ease-out"
           />
         </Link>
 
-        <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
-
-        <div className="absolute top-3 left-3 flex flex-col gap-1.5">
+        <div className="absolute top-2.5 left-2.5 flex flex-col gap-1.5">
           {discount > 0 && (
             <Badge variant="accent" size="sm">
               -{discount}%
@@ -207,12 +197,12 @@ function ProductCardInner({ product }: ProductCardProps) {
           )}
 
           {product.isNew && (
-            <Badge size="sm" className="bg-emerald-500 shadow-[0_2px_10px_-2px_rgba(16,185,129,0.6)]">
+            <Badge variant="success" size="sm">
               New
             </Badge>
           )}
 
-          {product.isFeatured && <Badge size="sm">Featured</Badge>}
+          {product.isFeatured && <Badge variant="secondary" size="sm">Featured</Badge>}
 
           {lowStock && (
             <Badge variant="warning" size="sm">
@@ -227,13 +217,13 @@ function ProductCardInner({ product }: ProductCardProps) {
           )}
         </div>
 
-        <div className="absolute top-3 right-3 flex flex-col gap-2 translate-x-0 opacity-100 md:translate-x-2 md:opacity-0 md:group-hover:translate-x-0 md:group-hover:opacity-100 transition-all duration-300">
+        <div className="absolute top-2.5 right-2.5 flex flex-col gap-1.5 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 transition-opacity duration-200">
           <Button
             size="icon"
             variant="glass"
-            className="h-9 w-9 rounded-full"
+            className="h-8 w-8 rounded-lg"
             onClick={handleToggleWishlist}
-            aria-label="Toggle wishlist"
+            aria-label={inWishlist ? 'Remove from wishlist' : 'Add to wishlist'}
           >
             <Heart
               className={`w-4 h-4 ${
@@ -246,8 +236,8 @@ function ProductCardInner({ product }: ProductCardProps) {
             <Button
               size="icon"
               variant="glass"
-              className="h-9 w-9 rounded-full"
-              aria-label="Quick view"
+              className="h-8 w-8 rounded-lg"
+              aria-label={`View ${product.name}`}
             >
               <Eye className="w-4 h-4" />
             </Button>
@@ -256,7 +246,7 @@ function ProductCardInner({ product }: ProductCardProps) {
           <Button
             size="icon"
             variant="glass"
-            className="h-9 w-9 rounded-full"
+            className="h-8 w-8 rounded-lg"
             onClick={handleToggleCompare}
             aria-label={inCompare ? 'Remove from compare' : 'Add to compare'}
           >
@@ -264,51 +254,55 @@ function ProductCardInner({ product }: ProductCardProps) {
           </Button>
         </div>
 
-        <div className="absolute bottom-3 left-3 right-3 translate-y-2 opacity-100 md:opacity-0 md:group-hover:translate-y-0 md:group-hover:opacity-100 transition-all duration-300">
+        <div className="absolute bottom-2.5 left-2.5 right-2.5 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 transition-opacity duration-200">
           <Button
             size="sm"
-            className="w-full"
+            className="w-full shadow-sm"
             onClick={handleAddToCart}
             disabled={outOfStock}
           >
-            <ShoppingCart className="w-4 h-4" />
-            {outOfStock ? 'Unavailable' : 'Add to Cart'}
+            <ShoppingCart className="w-3.5 h-3.5" />
+            {outOfStock ? 'Unavailable' : 'Add to cart'}
           </Button>
         </div>
       </div>
 
-      <Link href={detailHref}>
-        <div className="space-y-1.5 px-1">
+      <Link href={detailHref} className="block focus:outline-none">
+        <div className="space-y-1 px-0.5">
           {product.category?.name && (
-            <p className="text-[11px] uppercase tracking-wide text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               {product.category.name}
             </p>
           )}
 
-          <h3 className="font-medium text-foreground line-clamp-1 group-hover:text-primary transition-colors">
+          <h3 className="font-medium text-sm text-foreground line-clamp-1 group-hover:text-primary transition-colors">
             {product.name}
           </h3>
 
-          <div className="flex items-center gap-2">
-            <span className="font-semibold text-warm">{formatPrice(priceNum)}</span>
-
-            {compareAtPriceNum && (
-              <span className="text-sm text-muted-foreground line-through">
-                {formatPrice(compareAtPriceNum)}
+          <div className="flex items-baseline justify-between gap-2 pt-0.5">
+            <div className="flex items-baseline gap-2">
+              <span className="font-semibold text-sm text-foreground tabular-price">
+                {formatPrice(priceNum)}
               </span>
+
+              {compareAtPriceNum && (
+                <span className="text-xs text-muted-foreground line-through tabular-price">
+                  {formatPrice(compareAtPriceNum)}
+                </span>
+              )}
+            </div>
+
+            {reviewCount > 0 && (
+              <div className="flex items-center gap-1 text-xs text-muted-foreground tabular-price">
+                <Star className="w-3 h-3 fill-warm text-warm" />
+                <span className="text-foreground/90 font-medium">{rating.toFixed(1)}</span>
+                <span>({reviewCount})</span>
+              </div>
             )}
           </div>
-
-          {reviewCount > 0 && (
-            <div className="flex items-center gap-1 text-xs text-muted-foreground">
-              <Star className="w-3 h-3 fill-warm text-warm" />
-              <span className="text-foreground/90">{rating.toFixed(1)}</span>
-              <span>({reviewCount})</span>
-            </div>
-          )}
         </div>
       </Link>
-    </motion.div>
+    </div>
   );
 }
 

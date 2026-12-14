@@ -65,18 +65,25 @@ export function ProductFilters({ categories = [], brands = [] }: Props) {
       </CardHeader>
       <CardContent className="space-y-5">
         <div>
-          <Label>Search</Label>
+          <Label htmlFor="filter-search" className="text-xs font-medium text-muted-foreground">
+            Search
+          </Label>
           <Input
-            placeholder="Search products..."
+            id="filter-search"
+            className="mt-1.5"
+            placeholder="Search catalog"
             defaultValue={searchParams.get('search') || ''}
             onChange={(e) => updateFilter('search', e.target.value)}
           />
         </div>
 
         <div>
-          <Label>Sort by</Label>
+          <Label htmlFor="filter-sort" className="text-xs font-medium text-muted-foreground">
+            Sort by
+          </Label>
           <select
-            className="w-full mt-1 px-3 py-2 rounded-md border border-input bg-background text-sm"
+            id="filter-sort"
+            className="w-full h-10 mt-1.5 px-3 py-2 rounded-lg border border-input bg-background text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             value={searchParams.get('sort') || 'newest'}
             onChange={(e) => updateFilter('sort', e.target.value)}
           >

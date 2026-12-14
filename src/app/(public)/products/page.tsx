@@ -102,111 +102,66 @@ export default async function ProductsPage({ searchParams }: Props) {
 
 
   return (
-    <div className="container mx-auto px-4 py-8">
-
-      <div className="mb-8">
-
-        <h1 className="text-4xl font-bold mb-2">
-          Products
-        </h1>
-
-
-        <p className="text-muted-foreground">
-          {pagination.total} products found
-        </p>
-
-      </div>
-
-
-
-      <div className="grid lg:grid-cols-[280px_1fr] gap-8">
-
-
-        <aside className="lg:sticky lg:top-20 lg:self-start">
-
-          <ProductFilters categories={categories} brands={brands} />
-
-        </aside>
-
-
-
+    <div className="container mx-auto px-4 py-10 md:py-12">
+      <div className="mb-8 pb-6 border-b border-border flex flex-col sm:flex-row sm:items-end justify-between gap-2">
         <div>
-
-          <Suspense fallback={<ProductGridSkeleton />}>
-
-
-            {
-              products.length === 0 ? (
-
-                <div className="text-center py-20">
-                  <div className="mx-auto w-14 h-14 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center mb-4">
-                    <SearchX className="w-6 h-6 text-primary" />
-                  </div>
-                  <p className="text-foreground font-medium">No products found</p>
-                  <p className="text-muted-foreground text-sm mt-1">
-                    Try adjusting your search or filters.
-                  </p>
-                  <Button variant="outline" className="mt-5" asChild>
-                    <Link href="/products">Clear all filters</Link>
-                  </Button>
-                </div>
-
-              ) : (
-
-
-                <>
-
-
-                  <div className="grid grid-cols-2 md:grid-cols-3 gap-6">
-
-
-                    {(products as Product[]).map((product) => (
-
-                      <ProductCard
-                        key={product.id}
-                        product={product}
-                      />
-
-                    ))}
-
-
-                  </div>
-
-
-
-                  {
-                    pagination.totalPages > 1 && (
-
-                      <div className="mt-8">
-
-                        <Pagination
-                          currentPage={pagination.page}
-                          totalPages={pagination.totalPages}
-                        />
-
-                      </div>
-
-                    )
-                  }
-
-
-
-                </>
-
-
-              )
-            }
-
-
-          </Suspense>
-
-
+          <h1 className="font-editorial text-4xl md:text-5xl text-foreground">
+            Catalog
+          </h1>
+          <p className="text-sm text-muted-foreground mt-1">
+            Browse all available items by category, brand, or price
+          </p>
         </div>
 
-
+        <p className="text-sm text-muted-foreground tabular-price">
+          {pagination.total} {pagination.total === 1 ? 'product' : 'products'}
+        </p>
       </div>
 
+      <div className="grid lg:grid-cols-[260px_1fr] gap-8">
+        <aside className="lg:sticky lg:top-24 lg:self-start">
+          <ProductFilters categories={categories} brands={brands} />
+        </aside>
 
+        <div>
+          <Suspense fallback={<ProductGridSkeleton />}>
+            {products.length === 0 ? (
+              <div className="text-center py-20 rounded-xl border border-border bg-card">
+                <div className="mx-auto w-12 h-12 rounded-lg bg-secondary border border-border flex items-center justify-center mb-4">
+                  <SearchX className="w-5 h-5 text-muted-foreground" />
+                </div>
+                <p className="text-foreground font-medium">No matching products</p>
+                <p className="text-muted-foreground text-sm mt-1">
+                  Try clearing one or more filters or broadening your search.
+                </p>
+                <Button variant="outline" className="mt-5" asChild>
+                  <Link href="/products">Reset filters</Link>
+                </Button>
+              </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 md:grid-cols-3 gap-4 md:gap-6">
+                  {(products as Product[]).map((product) => (
+                    <ProductCard
+                      key={product.id}
+                      product={product}
+                    />
+                  ))}
+                </div>
+
+                {pagination.totalPages > 1 && (
+                  <div className="mt-10">
+                    <Pagination
+                      currentPage={pagination.page}
+                      totalPages={pagination.totalPages}
+                    />
+                  </div>
+                )}
+              </>
+            )}
+          </Suspense>
+        </div>
+      </div>
     </div>
   );
 }

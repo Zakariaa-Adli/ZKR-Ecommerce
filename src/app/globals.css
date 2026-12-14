@@ -15,7 +15,7 @@ body {
   min-height: 100vh;
   overflow-x: hidden;
   @apply bg-background text-foreground antialiased;
-  font-family: var(--font-inter), system-ui, sans-serif;
+  font-family: var(--font-sans), system-ui, sans-serif;
   font-feature-settings: "rlig" 1, "calt" 1;
   -webkit-font-smoothing: antialiased;
 }
@@ -31,105 +31,105 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  @apply bg-foreground/10 rounded-full transition-colors;
+  @apply bg-foreground/15 rounded-full transition-colors;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  @apply bg-foreground/20;
+  @apply bg-foreground/25;
 }
 
 /* Selection */
 ::selection {
-  @apply bg-primary/30 text-foreground;
+  @apply bg-primary/20 text-foreground;
 }
 
 @layer base {
   :root {
-    /* ZKR light system (default) — navy / butterscotch / rose madder */
-    --background: 0 0% 100%;         /* #FFFFFF */
-    --foreground: 221 39% 11%;       /* #111827 */
+    --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --font-display: 'Instrument Serif', Georgia, 'Times New Roman', serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
-    --card: 0 0% 100%;
-    --card-foreground: 221 39% 11%;
+    /* ZKR architectural showroom light palette */
+    --background: 40 23% 97%;       /* #FAF8F5 Warm Gallery Alabaster */
+    --foreground: 216 28% 12%;      /* #161C24 Deep Charcoal Ink */
+
+    --card: 0 0% 100%;              /* #FFFFFF */
+    --card-foreground: 216 28% 12%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 221 39% 11%;
+    --popover-foreground: 216 28% 12%;
 
-    --primary: 203 65% 34%;          /* #1F6590 Light Navy Blue */
+    --primary: 204 61% 27%;         /* #1B4E6F ZKR Navy */
     --primary-foreground: 0 0% 100%;
 
-    --secondary: 210 40% 98%;        /* #F8FAFC */
-    --secondary-foreground: 221 39% 11%;
+    --secondary: 38 18% 93%;        /* #F1EEE8 Warm Stone */
+    --secondary-foreground: 216 28% 12%;
 
-    --muted: 210 40% 98%;            /* #F8FAFC */
-    --muted-foreground: 215 16% 47%; /* #64748B */
+    --muted: 38 16% 94%;            /* #F3F0EB */
+    --muted-foreground: 215 14% 43%;/* #5E6A78 Slate Muted */
 
-    --accent: 357 79% 53%;           /* #E62A34 Rose Madder — brand accent, use sparingly */
+    --accent: 355 72% 48%;          /* #D3222F Crimson — discounts & active wishlist */
     --accent-foreground: 0 0% 100%;
 
-    --warm: 35 97% 65%;              /* #FCB34F Butterscotch — warmth accent */
-    --warm-foreground: 221 39% 11%;
+    --warm: 36 88% 50%;             /* #F0980F Amber Gold — ratings & accents */
+    --warm-foreground: 216 28% 12%;
 
-    --destructive: 0 84% 60%;        /* #EF4444 */
+    --destructive: 0 76% 48%;
     --destructive-foreground: 0 0% 100%;
 
-    --success: 142 71% 45%;          /* #22C55E */
+    --success: 152 60% 34%;
     --success-foreground: 0 0% 100%;
 
-    --warning: 38 92% 50%;           /* #F59E0B */
-    --warning-foreground: 0 0% 100%;
+    --warning: 38 92% 45%;
+    --warning-foreground: 216 28% 12%;
 
-    --border: 214 32% 91%;
-    --input: 214 32% 91%;
-    --ring: 203 65% 34%;
+    --border: 36 14% 87%;           /* #E2DDD5 Hairline Stone */
+    --input: 36 14% 85%;
+    --ring: 204 61% 27%;
 
-    --radius: 1.25rem;
-    --glow: 203 65% 34%;
+    --radius: 0.75rem;              /* 12px base card radius */
   }
 
   .dark {
-    /* Premium dark glass system — optional toggle theme */
-    --background: 209 57% 7%;        /* #08131D */
-    --foreground: 0 0% 100%;         /* #FFFFFF */
+    /* ZKR deep slate-ink dark palette */
+    --background: 214 30% 7%;       /* #0D1117 */
+    --foreground: 40 14% 96%;       /* #F6F5F2 */
 
-    --card: 209 48% 14%;             /* #132536 */
-    --card-foreground: 0 0% 100%;
+    --card: 215 26% 11%;            /* #151B24 */
+    --card-foreground: 40 14% 96%;
 
-    --popover: 209 48% 14%;          /* #132536 */
-    --popover-foreground: 0 0% 100%;
+    --popover: 215 26% 11%;
+    --popover-foreground: 40 14% 96%;
 
-    --primary: 203 65% 34%;          /* #1F6590 Light Navy Blue — kept consistent across themes */
+    --primary: 203 65% 46%;         /* #2984BD Accessible Navy on dark */
     --primary-foreground: 0 0% 100%;
 
-    --secondary: 211 45% 11%;        /* #0F1B28 */
-    --secondary-foreground: 206 17% 82%;
+    --secondary: 215 24% 14%;       /* #1B232E */
+    --secondary-foreground: 214 14% 84%;
 
-    --muted: 211 45% 11%;            /* #0F1B28 */
-    --muted-foreground: 206 17% 82%; /* #C8D1D8 */
+    --muted: 215 24% 14%;
+    --muted-foreground: 214 14% 66%;/* #9BA7B4 */
 
-    --accent: 357 79% 53%;           /* #E62A34 Rose Madder — discounts, wishlist-active, delete, alerts only */
+    --accent: 355 76% 56%;
     --accent-foreground: 0 0% 100%;
 
-    --warm: 35 97% 65%;              /* #FCB34F Butterscotch — CTAs, ratings, prices, premium badges */
-    --warm-foreground: 221 39% 11%;
+    --warm: 38 92% 58%;
+    --warm-foreground: 216 28% 12%;
 
-    --destructive: 0 74% 56%;
+    --destructive: 0 72% 54%;
     --destructive-foreground: 0 0% 100%;
 
-    --success: 152 60% 42%;
+    --success: 152 56% 42%;
     --success-foreground: 0 0% 100%;
 
-    --warning: 38 92% 50%;
-    --warning-foreground: 0 0% 100%;
+    --warning: 38 92% 52%;
+    --warning-foreground: 216 28% 12%;
 
-    --border: 208 25% 15%;           /* rgba(255,255,255,0.08) blended on #08131D */
-    --border-rgb: 255 255 255;       /* use with bg-white/[.08] or border-white/[.08] for true translucent edges */
-    --input: 210 45% 16%;
-    --ring: 203 80% 55%;             /* brighter navy tint for visible focus rings on dark */
+    --border: 215 20% 18%;          /* #252E3B */
+    --input: 215 20% 22%;
+    --ring: 203 72% 56%;
 
-    --radius: 1.25rem;
-
-    --glow: 203 80% 55%;
+    --radius: 0.75rem;
   }
 }
 
@@ -139,32 +139,32 @@ body {
   }
 
   h1, h2, h3, h4, h5, h6 {
-    @apply font-bold tracking-tight text-balance;
+    @apply font-semibold tracking-tight text-balance;
     letter-spacing: -0.02em;
   }
 
   h1 {
-    @apply text-4xl md:text-5xl lg:text-6xl leading-[1.05];
+    @apply text-4xl md:text-5xl lg:text-6xl leading-[1.06];
   }
 
   h2 {
-    @apply text-3xl md:text-4xl leading-[1.1];
+    @apply text-2xl md:text-3xl leading-[1.15];
   }
 
   h3 {
-    @apply text-2xl md:text-3xl leading-tight;
-  }
-
-  h4 {
     @apply text-xl md:text-2xl leading-tight;
   }
 
+  h4 {
+    @apply text-lg md:text-xl leading-tight;
+  }
+
   h5 {
-    @apply text-lg md:text-xl;
+    @apply text-base md:text-lg;
   }
 
   h6 {
-    @apply text-base md:text-lg;
+    @apply text-sm md:text-base;
   }
 
   p {
@@ -189,34 +189,17 @@ body {
     text-wrap: pretty;
   }
 
-  .gradient-text {
-    background: linear-gradient(120deg, hsl(var(--primary)) 10%, hsl(var(--warm)) 60%, hsl(var(--primary)) 100%);
-    background-size: 200% auto;
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
+  .font-editorial {
+    font-family: var(--font-display), Georgia, serif;
+    font-weight: 400;
+    letter-spacing: -0.02em;
   }
 
-  /* Core glassmorphism surface used by navbar, sidebar, cards, modals */
-  .glass {
-    background: hsl(var(--background) / 0.72);
-    backdrop-filter: blur(20px) saturate(140%);
-    -webkit-backdrop-filter: blur(20px) saturate(140%);
-    border: 1px solid hsl(var(--foreground) / 0.08);
-  }
-
-  .glass-subtle {
-    background: hsl(var(--foreground) / 0.03);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    border: 1px solid hsl(var(--foreground) / 0.06);
-  }
-
-  .glass-dark {
-    background: hsl(var(--background) / 0.6);
-    backdrop-filter: blur(24px) saturate(140%);
-    -webkit-backdrop-filter: blur(24px) saturate(140%);
-    border: 1px solid hsl(var(--foreground) / 0.06);
+  .surface-nav {
+    background: hsl(var(--background) / 0.88);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-bottom: 1px solid hsl(var(--border));
   }
 
   .surface-2 {
@@ -224,61 +207,32 @@ body {
   }
 
   .border-hairline {
-    border: 1px solid hsl(var(--foreground) / 0.08);
+    border: 1px solid hsl(var(--border));
   }
 
   .shadow-premium {
-    box-shadow: 0 1px 2px hsl(var(--foreground) / 0.08), 0 12px 32px -8px hsl(var(--foreground) / 0.12);
+    box-shadow: 0 1px 2px hsl(var(--foreground) / 0.04), 0 8px 24px -8px hsl(var(--foreground) / 0.08);
   }
 
   .dark .shadow-premium {
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.24), 0 12px 32px -8px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28), 0 12px 28px -8px rgba(0, 0, 0, 0.48);
   }
 
-  .shadow-glow {
-    box-shadow: 0 0 24px hsl(var(--glow) / 0.35);
+  .tabular-price {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
   }
 
-  .shadow-glow-lg {
-    box-shadow: 0 0 48px hsl(var(--glow) / 0.4), 0 0 96px hsl(var(--primary) / 0.15);
-  }
-
-  .glow-ring {
-    box-shadow: 0 0 0 1px hsl(var(--foreground) / 0.08), 0 0 24px hsl(var(--glow) / 0.25);
-  }
-
-  .bg-grid {
-    background-image:
-      linear-gradient(hsl(var(--foreground) / 0.035) 1px, transparent 1px),
-      linear-gradient(90deg, hsl(var(--foreground) / 0.035) 1px, transparent 1px);
-    background-size: 44px 44px;
-  }
-
-  .noise-overlay {
-    position: relative;
-  }
-
-  .animate-in {
-    animation: fade-in 0.5s ease-out forwards;
-  }
-
-  .animate-in-up {
-    animation: fade-in-up 0.6s ease-out forwards;
-  }
-
-  .stagger-1 {
-    animation-delay: 0.1s;
-  }
-
-  .stagger-2 {
-    animation-delay: 0.2s;
-  }
-
-  .stagger-3 {
-    animation-delay: 0.3s;
-  }
-
-  .stagger-4 {
-    animation-delay: 0.4s;
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

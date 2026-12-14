@@ -59,7 +59,7 @@ export function ProfileDropdown() {
             hover:ring-primary/50
             transition-all
             duration-300
-            hover:shadow-glow
+            hover:border-foreground/30
           "
         >
 

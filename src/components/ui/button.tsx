@@ -5,47 +5,47 @@ import { Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const buttonVariants = cva(
-  'group relative inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full text-sm font-medium ring-offset-background transition-all duration-300 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 hover:scale-[1.02] active:scale-[0.97] overflow-hidden',
+  'group relative inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm font-medium ring-offset-background transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 active:translate-y-px overflow-hidden',
   {
     variants: {
       variant: {
         default:
-          'bg-warm text-warm-foreground shadow-[0_4px_20px_-4px_hsl(var(--warm)/0.5)] hover:shadow-[0_8px_28px_-4px_hsl(var(--warm)/0.65)] hover:brightness-95',
+          'bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm',
 
         destructive:
-          'bg-destructive text-destructive-foreground hover:bg-destructive/90 shadow-soft',
+          'bg-destructive text-destructive-foreground hover:bg-destructive/90 shadow-sm',
 
         outline:
-          'border border-foreground/10 bg-foreground/[0.02] backdrop-blur-sm text-foreground hover:bg-foreground/[0.05] hover:border-foreground/20',
+          'border border-border bg-background text-foreground hover:bg-secondary hover:border-foreground/20',
 
         secondary:
-          'bg-primary text-primary-foreground border border-primary-foreground/[0.15] shadow-[0_4px_16px_-4px_hsl(var(--primary)/0.5)] hover:bg-primary/90 hover:shadow-[0_6px_22px_-4px_hsl(var(--primary)/0.6)]',
+          'bg-secondary text-secondary-foreground border border-border/60 hover:bg-secondary/80',
 
         ghost:
-          'hover:bg-foreground/[0.05] hover:text-accent-foreground',
+          'hover:bg-secondary hover:text-foreground',
 
         link:
           'text-primary underline-offset-4 hover:underline rounded-none',
 
         glass:
-          'bg-foreground/[0.05] backdrop-blur-md border border-foreground/[0.1] text-foreground hover:bg-foreground/[0.1] shadow-soft',
+          'bg-background/85 backdrop-blur-md border border-border text-foreground hover:bg-background shadow-sm',
       },
 
       size: {
         default:
-          'h-10 px-5 py-2',
+          'h-10 px-4 py-2',
 
         sm:
-          'h-9 rounded-full px-4 text-xs',
+          'h-9 rounded-lg px-3.5 text-xs',
 
         lg:
-          'h-11 rounded-full px-8 text-base',
+          'h-11 rounded-lg px-6 text-sm font-medium',
 
         xl:
-          'h-12 rounded-full px-10 text-base font-semibold',
+          'h-12 rounded-lg px-8 text-base font-medium',
 
         icon:
-          'h-10 w-10 rounded-full',
+          'h-10 w-10 rounded-lg',
       },
     },
 

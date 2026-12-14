@@ -35,37 +35,40 @@ export default async function AboutPage() {
   ];
 
   return (
-    <div className="container mx-auto px-4 py-16">
-      <div className="max-w-3xl mx-auto text-center mb-16">
-        <h1 className="text-4xl md:text-5xl font-bold tracking-tight mb-6">
-          Redefining the Way You <span className="gradient-text">Shop Online</span>
+    <div className="container mx-auto px-4 py-12 md:py-16">
+      <div className="max-w-2xl mb-12">
+        <p className="text-sm font-medium text-primary mb-2">About ZKR Store</p>
+        <h1 className="font-editorial text-4xl md:text-5xl text-foreground mb-4">
+          A curated catalog built around clarity and trust
         </h1>
-        <p className="text-lg text-muted-foreground leading-relaxed">
-          ZKR is built around a simple idea: a curated catalog, clear product
-          information and a checkout you can trust. Everything shown here comes
-          from the live store, not from a marketing template.
+        <p className="text-base md:text-lg text-muted-foreground leading-relaxed">
+          ZKR is built around a straightforward principle: accurate product
+          specifications, transparent pricing, and a checkout flow you can verify.
+          Every store figure below reflects the live catalog.
         </p>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-6 mb-20">
+      <div className="grid grid-cols-2 md:grid-cols-4 border border-border rounded-xl bg-card divide-y md:divide-y-0 md:divide-x divide-border mb-16">
         {stats.map((stat) => (
-          <div key={stat.label} className="text-center p-6 rounded-xl bg-muted/50 border border-border">
-            <div className="text-3xl font-bold text-primary mb-1">{stat.value}</div>
-            <div className="text-sm text-muted-foreground">{stat.label}</div>
+          <div key={stat.label} className="p-6">
+            <div className="text-2xl md:text-3xl font-semibold text-foreground tabular-price mb-1">
+              {stat.value}
+            </div>
+            <div className="text-xs text-muted-foreground">{stat.label}</div>
           </div>
         ))}
       </div>
 
-      <div className="mb-16">
-        <h2 className="text-3xl font-bold text-center mb-12">Our Core Values</h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
+      <div className="mb-12">
+        <h2 className="font-editorial text-3xl text-foreground mb-8">Store standards</h2>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
           {values.map((value) => (
-            <div key={value.title} className="p-6 rounded-xl border border-border bg-card hover:shadow-soft transition-shadow">
-              <div className="w-12 h-12 rounded-lg bg-primary/10 text-primary flex items-center justify-center mb-4">
-                <value.icon className="w-6 h-6" />
+            <div key={value.title} className="p-6 rounded-xl border border-border bg-card">
+              <div className="w-10 h-10 rounded-lg bg-secondary border border-border text-primary flex items-center justify-center mb-4">
+                <value.icon className="w-5 h-5" />
               </div>
-              <h3 className="text-lg font-semibold mb-2">{value.title}</h3>
-              <p className="text-sm text-muted-foreground">{value.description}</p>
+              <h3 className="text-base font-semibold text-foreground mb-1.5">{value.title}</h3>
+              <p className="text-sm text-muted-foreground leading-relaxed">{value.description}</p>
             </div>
           ))}
         </div>
