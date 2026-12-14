@@ -88,7 +88,19 @@ export async function changeUserPassword(rawData: ChangePasswordFormInput) {
 
   await prisma.user.update({
     where: { id: userId },
-    data: { password: hashed },
+    data: {
+      password: hashed,
+      // Every token issued before this moment becomes invalid.
+      passwordChangedAt: new Date(),
+    },
+  });
+
+  // Any outstanding reset link must stop working too.
+  await prisma.verificationToken.deleteMany({
+    where: {
+      identifier: user.email,
+      token: { startsWith: 'reset-' },
+    },
   });
 
   return { success: true };

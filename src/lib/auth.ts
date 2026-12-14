@@ -9,6 +9,7 @@ import { loginSchema } from './validations';
 import {
   getLoginRejectionReason,
   getSessionIdentity,
+  isSessionRevokedByPasswordChange,
   normalizeEmail,
 } from './auth-policy';
 import { normalizeRole } from './permissions';
@@ -169,13 +170,19 @@ export const authOptions: NextAuthOptions = {
             role: true,
             status: true,
             deletedAt: true,
+            passwordChangedAt: true,
           },
         });
 
         const identity = getSessionIdentity(dbUser);
 
         token.role = identity.role;
-        token.invalid = identity.invalid;
+        token.invalid =
+          identity.invalid ||
+          isSessionRevokedByPasswordChange(
+            typeof token.iat === 'number' ? token.iat : null,
+            dbUser?.passwordChangedAt
+          );
         token.roleCheckedAt = now;
       }
 

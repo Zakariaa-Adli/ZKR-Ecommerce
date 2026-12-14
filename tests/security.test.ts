@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   getLoginRejectionReason,
   getSessionIdentity,
+  isSessionRevokedByPasswordChange,
   normalizeEmail,
 } from '../src/lib/auth-policy';
 import {
@@ -167,6 +168,26 @@ test('treats a missing status as active', () => {
 
   assert.equal(identity.invalid, false);
   assert.equal(identity.role, 'EMPLOYEE');
+});
+
+test('revokes a session issued before a password change', () => {
+  const issuedAt = 1_700_000_000; // seconds
+  const changedAfter = new Date((issuedAt + 60) * 1000);
+  const changedBefore = new Date((issuedAt - 60) * 1000);
+
+  assert.equal(isSessionRevokedByPasswordChange(issuedAt, changedAfter), true);
+  assert.equal(isSessionRevokedByPasswordChange(issuedAt, changedBefore), false);
+});
+
+test('does not revoke a session without a password change timestamp', () => {
+  assert.equal(isSessionRevokedByPasswordChange(1_700_000_000, null), false);
+  assert.equal(isSessionRevokedByPasswordChange(null, new Date()), false);
+});
+
+test('allows a token issued after the password change', () => {
+  const changedAt = new Date(1_700_000_000 * 1000);
+
+  assert.equal(isSessionRevokedByPasswordChange(1_700_000_100, changedAt), false);
 });
 
 test('downgrades an unknown role to CUSTOMER', () => {

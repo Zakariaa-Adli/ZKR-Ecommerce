@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { signOut } from 'next-auth/react';
 import { Loader2, Lock, Eye, EyeOff } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -30,8 +31,10 @@ export function PasswordForm() {
     setLoading(true);
     try {
       await changeUserPassword(data);
-      toast.success('Password updated');
+      toast.success('Password updated. Please sign in again.');
       reset();
+      // The change revokes every existing session, including this one.
+      await signOut({ callbackUrl: '/login' });
     } catch (err: any) {
       toast.error(err?.message || 'Could not update password');
     } finally {

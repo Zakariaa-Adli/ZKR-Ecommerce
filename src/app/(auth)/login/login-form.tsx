@@ -10,6 +10,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { motion } from 'framer-motion';
 import { Mail, Lock, Eye, EyeOff, Loader2, Github } from 'lucide-react';
 import { loginSchema, LoginInput } from '@/lib/validations';
+import { resendVerificationEmail } from '@/services/auth.service';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -35,6 +36,7 @@ export default function LoginPage({
 
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [isResending, setIsResending] = useState(false);
 
   const hasOAuth = providers.google || providers.github;
 
@@ -42,6 +44,7 @@ export default function LoginPage({
     register,
     handleSubmit,
     control,
+    getValues,
     formState: { errors },
   } = useForm<LoginInput>({
     resolver: zodResolver(loginSchema),
@@ -73,6 +76,36 @@ export default function LoginPage({
       toast.error('Something went wrong');
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleResend = async () => {
+    const email = getValues('email')?.trim();
+
+    if (!email) {
+      toast.error('Enter your email address first');
+      return;
+    }
+
+    setIsResending(true);
+
+    try {
+      const result = await resendVerificationEmail(email);
+
+      if (!result.success) {
+        toast.error(result.error || 'Could not resend the email');
+        return;
+      }
+
+      toast.success(
+        result.emailSent
+          ? 'If this account needs verification, a new link is on its way.'
+          : 'Email delivery is not configured. Please contact support.'
+      );
+    } catch {
+      toast.error('Could not resend the email');
+    } finally {
+      setIsResending(false);
     }
   };
 
@@ -250,6 +283,15 @@ export default function LoginPage({
               <p className="text-center text-xs text-muted-foreground">
                 New accounts must verify their email before signing in.
               </p>
+
+              <button
+                type="button"
+                onClick={handleResend}
+                disabled={isResending}
+                className="mx-auto block text-xs font-medium text-primary hover:underline disabled:opacity-50"
+              >
+                {isResending ? 'Sending...' : 'Resend verification email'}
+              </button>
 
             </form>
           </CardContent>

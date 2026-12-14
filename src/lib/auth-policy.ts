@@ -41,6 +41,20 @@ export function getLoginRejectionReason(
   return null;
 }
 
+/**
+ * A JWT issued before the last password change must be treated as signed out.
+ * `issuedAtSeconds` is the standard JWT `iat` claim.
+ */
+export function isSessionRevokedByPasswordChange(
+  issuedAtSeconds: number | null | undefined,
+  passwordChangedAt: Date | null | undefined
+): boolean {
+  if (!passwordChangedAt || typeof issuedAtSeconds !== 'number') return false;
+
+  // Allow one second of clock tolerance between signing and the write.
+  return passwordChangedAt.getTime() > issuedAtSeconds * 1000 + 1000;
+}
+
 export type SessionIdentity = {
   role: Role;
   invalid: boolean;

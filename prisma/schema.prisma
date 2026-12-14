@@ -39,6 +39,7 @@ model User {
   twoFactorSecret   String?
   lastLoginAt       DateTime?
   lastLoginIp       String?
+  passwordChangedAt DateTime?
   locale            String    @default("en")
   currency          String    @default("USD")
   createdAt         DateTime  @default(now())

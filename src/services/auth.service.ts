@@ -85,9 +85,14 @@ export async function registerUser(data: RegisterInput) {
       },
     });
 
-    await sendVerificationEmail(email, verificationToken);
+    const emailResult = await sendVerificationEmail(
+      email,
+      verificationToken
+    );
 
-    return { success: true, userId: user.id };
+    // The account exists even when the email service is not configured, so
+    // report that state instead of claiming the email was sent.
+    return { success: true, userId: user.id, emailSent: emailResult.success };
   } catch (error) {
     console.error('Register error:', error);
     return { success: false, error: 'Registration failed' };
@@ -123,6 +128,58 @@ export async function verifyEmail(token: string) {
   } catch (error) {
     console.error('verifyEmail error:', error);
     return { success: false, error: 'Verification failed' };
+  }
+}
+
+export async function resendVerificationEmail(email: string) {
+  try {
+    const normalizedEmail = normalizeEmail(email);
+
+    const limit = await checkAuthRateLimit(
+      `verify-resend:email:${normalizedEmail}`,
+      AUTH_RATE_LIMITS.forgotEmail
+    );
+
+    if (!limit.success) {
+      return {
+        success: false,
+        error: 'Too many requests. Please try again later.',
+      };
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { email: normalizedEmail },
+    });
+
+    // Same response for missing, OAuth-only and already verified accounts so
+    // the form cannot be used to discover registered emails.
+    if (!user || !user.password || user.emailVerified) {
+      return { success: true };
+    }
+
+    await prisma.verificationToken.deleteMany({
+      where: {
+        identifier: normalizedEmail,
+        token: { startsWith: tokenPrefix('verify') },
+      },
+    });
+
+    const token = createPurposeToken('verify', nanoid(32));
+
+    await prisma.verificationToken.create({
+      data: {
+        identifier: normalizedEmail,
+        token,
+        expires: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      },
+    });
+
+    const emailResult = await sendVerificationEmail(normalizedEmail, token);
+
+    return { success: true, emailSent: emailResult.success };
+  } catch (error) {
+    console.error('resendVerificationEmail error:', error);
+    return { success: false, error: 'Could not resend the email' };
   }
 }
 
@@ -228,7 +285,11 @@ export async function resetPassword(token: string, newPassword: string) {
 
     await prisma.user.update({
       where: { email: verificationToken.identifier },
-      data: { password: hashedPassword },
+      data: {
+        password: hashedPassword,
+        // Revokes every session token issued before this reset.
+        passwordChangedAt: new Date(),
+      },
     });
 
     // Invalidate every outstanding reset link for this account, including the

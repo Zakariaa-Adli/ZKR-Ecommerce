@@ -71,7 +71,11 @@ export async function POST(req: NextRequest) {
 
     await prisma.user.update({
       where: { id: user.id },
-      data: { password: hashed },
+      data: {
+        password: hashed,
+        // Revokes every session token issued before this reset.
+        passwordChangedAt: new Date(),
+      },
     });
 
     // Every outstanding reset link for this account becomes invalid.
