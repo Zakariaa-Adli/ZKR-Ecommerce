@@ -1,16 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import Image from 'next/image';
 import { usePathname } from 'next/navigation';
+import { ZkrMark } from '@/components/brand/zkr-mark';
 import { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
 import { Search, ShoppingCart, Menu, Heart, Sun, Moon, Scale } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { useSession } from 'next-auth/react';
 
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 
 import { useCartItemsCount } from '@/stores/cart.store';
 import { useWishlistCount } from '@/stores/wishlist.store';
@@ -24,7 +22,7 @@ const navLinks = [
   { href: '/', label: 'Home' },
   { href: '/products', label: 'Products' },
   { href: '/categories', label: 'Categories' },
-  { href: '/blog', label: 'Blog' },
+  { href: '/blog', label: 'Journal' },
   { href: '/about', label: 'About' },
   { href: '/contact', label: 'Contact' },
 ];
@@ -48,8 +46,9 @@ export function Navbar() {
   }, []);
 
   useEffect(() => {
-    const handleScroll = () => setIsScrolled(window.scrollY > 20);
-    window.addEventListener('scroll', handleScroll);
+    const handleScroll = () => setIsScrolled(window.scrollY > 12);
+    handleScroll();
+    window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
@@ -67,61 +66,60 @@ export function Navbar() {
 
   return (
     <>
-      <motion.header
-        initial={{ y: -100 }}
-        animate={{ y: 0 }}
-        transition={{ duration: 0.5, ease: [0.19, 1, 0.22, 1] }}
-        className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
+      <header
+        className={`fixed top-0 left-0 right-0 z-50 transition-colors duration-200 ${
           isScrolled
-            ? 'glass shadow-premium'
-            : 'bg-transparent border-b border-transparent'
+            ? 'surface-nav shadow-sm'
+            : 'bg-background/80 backdrop-blur-md border-b border-border/60'
         }`}
       >
         <div className="container mx-auto px-4">
           <div className="flex items-center justify-between h-[68px] gap-4">
             {/* Logo */}
-            <Link href="/" className="flex items-center gap-3 shrink-0 group">
-              <div className="relative h-10 w-10 rounded-2xl bg-foreground/[0.04] border border-foreground/[0.08] p-1.5 shadow-premium transition-all duration-300 group-hover:border-primary/40 group-hover:shadow-glow">
-                <Image
-                  src="/logo.png"
-                  alt="ZKR E-Commerce"
-                  width={28}
-                  height={28}
-                  priority
-                  className="h-full w-full object-contain rounded-lg"
-                />
+            <Link href="/" className="flex items-center gap-2.5 shrink-0 group">
+              <div className="relative h-9 w-9 rounded-lg bg-secondary border border-border flex items-center justify-center transition-colors group-hover:border-foreground/30">
+                <ZkrMark size={22} priority />
               </div>
-              <span className="font-bold text-lg hidden sm:block tracking-tight leading-none">
-                ZKR <span className="text-primary">E-Commerce</span>
+              <span className="font-semibold text-base hidden sm:block tracking-tight text-foreground">
+                ZKR <span className="text-muted-foreground font-normal">Store</span>
               </span>
             </Link>
 
             {/* Nav links */}
-            <nav className="hidden lg:flex items-center gap-1 rounded-full border border-foreground/[0.06] bg-foreground/[0.02] px-1.5 py-1.5">
-              {navLinks.map((link) => (
-                <Link
-                  key={link.href}
-                  href={link.href}
-                  className={`relative px-4 py-2 rounded-full text-sm font-medium transition-all duration-200 ${
-                    pathname === link.href
-                      ? 'text-foreground bg-foreground/[0.08] shadow-[inset_0_0_0_1px_hsl(var(--foreground)/0.08)]'
-                      : 'text-muted-foreground hover:text-foreground hover:bg-foreground/[0.04]'
-                  }`}
-                >
-                  {link.label}
-                </Link>
-              ))}
+            <nav aria-label="Main navigation" className="hidden lg:flex items-center gap-1">
+              {navLinks.map((link) => {
+                const isActive =
+                  link.href === '/'
+                    ? pathname === '/'
+                    : pathname?.startsWith(link.href);
+
+                return (
+                  <Link
+                    key={link.href}
+                    href={link.href}
+                    className={`relative px-3.5 py-2 rounded-lg text-sm font-medium transition-colors ${
+                      isActive
+                        ? 'text-foreground bg-secondary'
+                        : 'text-muted-foreground hover:text-foreground hover:bg-secondary/60'
+                    }`}
+                  >
+                    {link.label}
+                  </Link>
+                );
+              })}
             </nav>
 
             {/* Actions */}
             <div className="flex items-center gap-1.5">
               <button
+                type="button"
                 onClick={() => setIsCommandOpen(true)}
-                className="hidden sm:flex items-center gap-2 h-10 px-3.5 rounded-full border border-foreground/[0.08] bg-foreground/[0.03] text-muted-foreground hover:text-foreground hover:bg-foreground/[0.07] hover:border-foreground/[0.14] transition-all duration-200"
+                aria-label="Search catalog"
+                className="hidden sm:flex items-center gap-2 h-9 px-3 rounded-lg border border-border bg-secondary/50 text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
               >
                 <Search className="w-4 h-4" />
                 <span className="text-xs">Search</span>
-                <kbd className="ml-1 hidden md:inline text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-foreground/[0.06] border border-foreground/[0.08]">
+                <kbd className="ml-1 hidden md:inline text-[10px] font-mono font-medium px-1.5 py-0.5 rounded bg-background border border-border text-muted-foreground">
                   ⌘K
                 </kbd>
               </button>
@@ -129,8 +127,9 @@ export function Navbar() {
               <Button
                 variant="ghost"
                 size="icon"
-                className="sm:hidden rounded-full bg-foreground/[0.03] border border-foreground/[0.08] hover:bg-foreground/[0.08]"
+                className="sm:hidden h-9 w-9"
                 onClick={() => setIsCommandOpen(true)}
+                aria-label="Search catalog"
               >
                 <Search className="w-[18px] h-[18px]" />
               </Button>
@@ -139,10 +138,9 @@ export function Navbar() {
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="hidden sm:inline-flex rounded-full bg-foreground/[0.03] border border-foreground/[0.08] hover:bg-foreground/[0.08]"
-                  onClick={() =>
-                    setTheme(theme === 'dark' ? 'light' : 'dark')
-                  }
+                  className="hidden sm:inline-flex h-9 w-9"
+                  onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+                  aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
                 >
                   {theme === 'dark' ? (
                     <Sun className="w-[18px] h-[18px]" />
@@ -152,84 +150,66 @@ export function Navbar() {
                 </Button>
               )}
 
-              <Link href="/account/wishlist" className="hidden sm:block">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="relative rounded-full bg-foreground/[0.03] border border-foreground/[0.08] hover:bg-foreground/[0.08]"
-                >
+              <Button
+                variant="ghost"
+                size="icon"
+                className="relative hidden sm:inline-flex h-9 w-9"
+                asChild
+              >
+                <Link href="/account/wishlist" aria-label="Wishlist">
                   <Heart className="w-[18px] h-[18px]" />
-                  <AnimatePresence>
-                    {wishlistCount > 0 && (
-                      <motion.span
-                        key={wishlistCount}
-                        initial={{ scale: 0 }}
-                        animate={{ scale: 1 }}
-                        exit={{ scale: 0 }}
-                        className="absolute -top-1 -right-1 flex items-center justify-center h-4 min-w-[16px] px-1 rounded-full bg-primary text-[9px] font-bold text-primary-foreground shadow-glow"
-                      >
-                        {wishlistCount}
-                      </motion.span>
-                    )}
-                  </AnimatePresence>
-                </Button>
-              </Link>
+                  {wishlistCount > 0 && (
+                    <span className="absolute -top-0.5 -right-0.5 flex items-center justify-center h-4 min-w-[16px] px-1 rounded-full bg-primary text-[10px] font-semibold text-primary-foreground tabular-price">
+                      {wishlistCount}
+                    </span>
+                  )}
+                </Link>
+              </Button>
 
-              <Link href="/compare" className="hidden sm:block">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="relative rounded-full bg-foreground/[0.03] border border-foreground/[0.08] hover:bg-foreground/[0.08]"
-                >
+              <Button
+                variant="ghost"
+                size="icon"
+                className="relative hidden sm:inline-flex h-9 w-9"
+                asChild
+              >
+                <Link href="/compare" aria-label="Compare products">
                   <Scale className="w-[18px] h-[18px]" />
-                  <AnimatePresence>
-                    {compareCount > 0 && (
-                      <motion.span
-                        key={compareCount}
-                        initial={{ scale: 0 }}
-                        animate={{ scale: 1 }}
-                        exit={{ scale: 0 }}
-                        className="absolute -top-1 -right-1 flex items-center justify-center h-4 min-w-[16px] px-1 rounded-full bg-primary text-[9px] font-bold text-primary-foreground shadow-glow"
-                      >
-                        {compareCount}
-                      </motion.span>
-                    )}
-                  </AnimatePresence>
-                </Button>
-              </Link>
+                  {compareCount > 0 && (
+                    <span className="absolute -top-0.5 -right-0.5 flex items-center justify-center h-4 min-w-[16px] px-1 rounded-full bg-primary text-[10px] font-semibold text-primary-foreground tabular-price">
+                      {compareCount}
+                    </span>
+                  )}
+                </Link>
+              </Button>
 
-              <Link href="/cart">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="relative rounded-full bg-foreground/[0.03] border border-foreground/[0.08] hover:bg-foreground/[0.08]"
-                >
+              <Button
+                variant="ghost"
+                size="icon"
+                className="relative h-9 w-9"
+                asChild
+              >
+                <Link href="/cart" aria-label="Shopping cart">
                   <ShoppingCart className="w-[18px] h-[18px]" />
-                  <AnimatePresence>
-                    {cartItemsCount > 0 && (
-                      <motion.span
-                        key={cartItemsCount}
-                        initial={{ scale: 0 }}
-                        animate={{ scale: 1 }}
-                        exit={{ scale: 0 }}
-                        className="absolute -top-1 -right-1 flex items-center justify-center h-4 min-w-[16px] px-1 rounded-full bg-primary text-[9px] font-bold text-primary-foreground shadow-glow"
-                      >
-                        {cartItemsCount}
-                      </motion.span>
-                    )}
-                  </AnimatePresence>
-                </Button>
-              </Link>
+                  {cartItemsCount > 0 && (
+                    <span className="absolute -top-0.5 -right-0.5 flex items-center justify-center h-4 min-w-[16px] px-1 rounded-full bg-primary text-[10px] font-semibold text-primary-foreground tabular-price">
+                      {cartItemsCount}
+                    </span>
+                  )}
+                </Link>
+              </Button>
 
-              <div className="w-px h-6 bg-foreground/[0.08] mx-0.5 hidden sm:block" />
+              <div className="w-px h-5 bg-border mx-1 hidden sm:block" />
 
               {status !== 'authenticated' && (
-                <div className="hidden sm:flex items-center gap-2">
-                  <Button variant="outline" size="sm" asChild>
-                    <Link href="/login">Sign In</Link>
-                  </Button>
+                <div className="hidden sm:flex items-center gap-2 shrink-0">
+                  <Link
+                    href="/login"
+                    className="whitespace-nowrap px-2.5 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground transition-colors"
+                  >
+                    Sign in
+                  </Link>
                   <Button size="sm" asChild>
-                    <Link href="/register">Sign Up</Link>
+                    <Link href="/register">Create account</Link>
                   </Button>
                 </div>
               )}
@@ -241,15 +221,16 @@ export function Navbar() {
               <Button
                 variant="ghost"
                 size="icon"
-                className="lg:hidden rounded-full bg-foreground/[0.03] border border-foreground/[0.08] hover:bg-foreground/[0.08]"
+                className="lg:hidden h-9 w-9"
                 onClick={() => setIsMobileMenuOpen(true)}
+                aria-label="Open menu"
               >
                 <Menu className="w-[18px] h-[18px]" />
               </Button>
             </div>
           </div>
         </div>
-      </motion.header>
+      </header>
 
       <MobileMenu
         isOpen={isMobileMenuOpen}

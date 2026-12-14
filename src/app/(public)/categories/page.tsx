@@ -3,73 +3,151 @@ import Image from 'next/image';
 import { ArrowUpRight, Package } from 'lucide-react';
 
 import { getCategories } from '@/services/category.service';
+import { matchDepartmentForCategory, zkrDepartments } from '@/lib/zkr-departments';
+import { Badge } from '@/components/ui/badge';
 
 export const metadata = {
-  title: 'Categories — ZKR',
-  description: 'Explore our wide range of product categories.',
+  title: 'Categories',
+  description: 'Explore ZKR Store departments and product categories.',
 };
 
 export default async function CategoriesPage() {
   const categories = await getCategories();
 
-  return (
-    <div className="relative container mx-auto px-4 py-16 md:py-20">
-      <div className="absolute top-0 left-1/2 -translate-x-1/2 h-[300px] w-[600px] rounded-full bg-primary/[0.08] blur-[120px] pointer-events-none" />
+  const matchedIds = new Set(
+    categories
+      .map((cat: any) => matchDepartmentForCategory(cat.slug)?.id)
+      .filter(Boolean)
+  );
 
-      <div className="relative mb-14 text-center">
-        <h1 className="text-4xl md:text-5xl font-bold tracking-tight mb-3 text-foreground">
-          Shop by Category
+  const upcomingDepartments = zkrDepartments.filter((d) => !matchedIds.has(d.id));
+
+  return (
+    <div className="container mx-auto px-4 py-12 md:py-16 space-y-16">
+      <div className="max-w-2xl pb-6 border-b border-border">
+        <p className="text-xs font-medium text-primary mb-2">ZKR Catalog Architecture</p>
+        <h1 className="font-editorial text-4xl md:text-5xl text-foreground mb-2">
+          Departments & categories
         </h1>
-        <p className="text-muted-foreground text-lg max-w-2xl mx-auto">
-          Discover exactly what you need across our carefully curated collections.
+        <p className="text-sm md:text-base text-muted-foreground">
+          Browse active store categories or preview planned ZKR departments.
         </p>
       </div>
 
-      {categories.length === 0 ? (
-        <div className="relative text-center py-16">
-          <div className="mx-auto w-14 h-14 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center mb-4">
-            <Package className="w-6 h-6 text-primary" />
-          </div>
-          <p className="text-muted-foreground">No categories are available yet.</p>
+      {/* Live Database-Backed Categories */}
+      <section className="space-y-6">
+        <div className="flex items-baseline justify-between">
+          <h2 className="font-editorial text-2xl md:text-3xl text-foreground">
+            Active categories
+          </h2>
+          <span className="text-xs text-muted-foreground tabular-price">
+            {categories.length} {categories.length === 1 ? 'category' : 'categories'} live
+          </span>
         </div>
-      ) : (
-        <div className="relative grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 md:gap-6">
-          {categories.map((cat: any) => (
-            <Link
-              key={cat.slug}
-              href={`/products?category=${cat.slug}`}
-              className="group relative rounded-3xl p-[1px] bg-gradient-to-br from-foreground/[0.14] via-foreground/[0.04] to-transparent hover:from-primary/50 hover:via-primary/10 transition-all duration-300"
-            >
-              <div className="relative h-full rounded-[23px] p-6 bg-muted/80 backdrop-blur-xl border border-foreground/[0.04] overflow-hidden transition-all duration-300 group-hover:-translate-y-1.5 group-hover:shadow-glow">
-                <div className="absolute -top-8 -right-8 h-24 w-24 rounded-full bg-primary/[0.15] blur-2xl group-hover:bg-primary/[0.3] transition-colors duration-300" />
 
-                <div className="relative flex flex-col h-full">
-                  <div className="w-12 h-12 rounded-2xl bg-primary/10 border border-primary/20 text-primary flex items-center justify-center mb-5 overflow-hidden transition-transform duration-300 group-hover:scale-110 group-hover:shadow-glow">
-                    {cat.image ? (
-                      <Image src={cat.image} alt={cat.name} width={48} height={48} className="object-cover w-full h-full" />
+        {categories.length === 0 ? (
+          <div className="text-center py-14 rounded-xl border border-border bg-card px-4">
+            <div className="mx-auto w-11 h-11 rounded-lg bg-secondary border border-border flex items-center justify-center mb-3">
+              <Package className="w-5 h-5 text-muted-foreground" />
+            </div>
+            <p className="text-sm font-medium text-foreground">No live categories in the database yet</p>
+            <p className="text-xs text-muted-foreground mt-1 max-w-md mx-auto">
+              Active categories appear here automatically once seeded in the backend database.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            {categories.map((cat: any) => {
+              const dept = matchDepartmentForCategory(cat.slug);
+              const coverImage = cat.image || dept?.image;
+
+              return (
+                <Link
+                  key={cat.slug}
+                  href={`/products?category=${cat.slug}`}
+                  className="group rounded-xl border border-border bg-card overflow-hidden transition-colors duration-200 hover:border-foreground/25 hover:shadow-premium flex flex-col"
+                >
+                  <div className="relative aspect-[16/10] bg-secondary overflow-hidden">
+                    {coverImage ? (
+                      <Image
+                        src={coverImage}
+                        alt={cat.name}
+                        fill
+                        sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
+                        className="object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                      />
                     ) : (
-                      <Package className="w-6 h-6" />
+                      <div className="h-full w-full flex items-center justify-center text-muted-foreground">
+                        <Package className="w-6 h-6" />
+                      </div>
                     )}
                   </div>
 
-                  <h3 className="font-semibold text-lg mb-1.5 text-foreground">{cat.name}</h3>
-                  <p className="text-sm text-muted-foreground mb-6 flex-1 line-clamp-2">
-                    {cat.description || `Shop the ${cat.name} collection`}
-                  </p>
+                  <div className="p-5 flex flex-col flex-1">
+                    <h3 className="font-semibold text-base mb-1 text-foreground group-hover:text-primary transition-colors">
+                      {cat.name}
+                    </h3>
+                    <p className="text-xs text-muted-foreground mb-4 flex-1 line-clamp-2">
+                      {cat.description || dept?.subtitle || `Browse ${cat.name} items`}
+                    </p>
 
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-foreground/[0.06] border border-foreground/[0.08] text-muted-foreground">
-                      {cat._count.products} {cat._count.products === 1 ? 'product' : 'products'}
-                    </span>
-                    <span className="flex items-center justify-center h-8 w-8 rounded-full bg-foreground/[0.04] border border-foreground/[0.08] text-foreground opacity-0 -translate-x-2 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-300">
-                      <ArrowUpRight className="w-4 h-4" />
-                    </span>
+                    <div className="flex items-center justify-between pt-3 border-t border-border">
+                      <span className="text-xs text-muted-foreground tabular-price">
+                        {cat._count.products} {cat._count.products === 1 ? 'item' : 'items'}
+                      </span>
+                      <ArrowUpRight className="w-4 h-4 text-muted-foreground group-hover:text-foreground transition-colors" />
+                    </div>
                   </div>
+                </Link>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Planned ZKR Department Concept (Clearly Separated from Live DB Categories) */}
+      {upcomingDepartments.length > 0 && (
+        <section className="space-y-6 pt-8 border-t border-border">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+            <div>
+              <h2 className="font-editorial text-2xl md:text-3xl text-foreground">
+                ZKR department directory
+              </h2>
+              <p className="text-xs text-muted-foreground mt-1">
+                Planned ZKR brand departments — awaiting backend category seeding
+              </p>
+            </div>
+            <Badge variant="outline" size="sm">Catalog roadmap</Badge>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            {upcomingDepartments.map((dept) => (
+              <div
+                key={dept.id}
+                className="rounded-xl border border-border bg-card overflow-hidden flex flex-col"
+              >
+                <div className="relative aspect-[16/10] bg-secondary overflow-hidden">
+                  <Image
+                    src={dept.image}
+                    alt={dept.name}
+                    fill
+                    sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
+                    className="object-cover"
+                  />
+                </div>
+                <div className="p-5 flex flex-col flex-1">
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <h3 className="font-semibold text-base text-foreground">{dept.name}</h3>
+                    <Badge variant="secondary" size="sm">Pending</Badge>
+                  </div>
+                  <p className="text-xs text-muted-foreground flex-1 line-clamp-2">
+                    {dept.subtitle}
+                  </p>
                 </div>
               </div>
-            </Link>
-          ))}
-        </div>
+            ))}
+          </div>
+        </section>
       )}
     </div>
   );

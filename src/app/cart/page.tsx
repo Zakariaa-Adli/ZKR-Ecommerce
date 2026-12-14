@@ -49,59 +49,49 @@ export default function CartPage() {
 
   if (items.length === 0) {
     return (
-      <div className="relative min-h-[70vh] flex items-center justify-center px-4 overflow-hidden">
-        <div className="absolute top-1/3 left-1/2 -translate-x-1/2 h-[300px] w-[400px] rounded-full bg-primary/[0.06] blur-[100px] pointer-events-none" />
-        <motion.div
-          initial={{ opacity: 0, y: 16 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="relative text-center max-w-md"
-        >
-          <div className="mx-auto w-16 h-16 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center mb-5">
-            <ShoppingBag className="w-7 h-7 text-primary" />
+      <div className="min-h-[70vh] flex items-center justify-center px-4">
+        <div className="text-center max-w-md rounded-xl border border-border bg-card p-8">
+          <div className="mx-auto w-12 h-12 rounded-lg bg-secondary border border-border flex items-center justify-center mb-4">
+            <ShoppingBag className="w-5 h-5 text-muted-foreground" />
           </div>
-          <h1 className="text-2xl font-bold text-foreground">Your cart is empty</h1>
-          <p className="text-muted-foreground mt-2">
-            Your shopping cart is waiting to be filled with things you love.
+          <h1 className="font-editorial text-3xl text-foreground">Your cart is empty</h1>
+          <p className="text-sm text-muted-foreground mt-2">
+            Add items from the catalog to review quantities and shipping here.
           </p>
           <Button size="lg" className="mt-6" asChild>
-            <Link href="/products">Continue Shopping</Link>
+            <Link href="/products">Browse catalog</Link>
           </Button>
-        </motion.div>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="relative max-w-6xl mx-auto py-10 md:py-14 px-4">
-      <div className="absolute -top-20 left-1/4 h-[350px] w-[350px] rounded-full bg-primary/[0.06] blur-[110px] pointer-events-none" />
-
-      <div className="relative mb-8 flex items-center gap-4">
-        <div className="w-12 h-12 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center shrink-0">
-          <ShoppingBag className="w-5 h-5 text-primary" />
-        </div>
+    <div className="max-w-6xl mx-auto py-10 md:py-14 px-4">
+      <div className="mb-8 pb-6 border-b border-border flex items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold text-foreground">Your Cart</h1>
-          <p className="text-muted-foreground text-sm mt-0.5">
-            {items.length} {items.length === 1 ? 'item' : 'items'} ready for checkout
+          <h1 className="font-editorial text-4xl text-foreground">Shopping cart</h1>
+          <p className="text-muted-foreground text-sm mt-1 tabular-price">
+            {items.length} {items.length === 1 ? 'item' : 'items'} in your bag
           </p>
         </div>
       </div>
 
-      <div className="relative grid grid-cols-1 lg:grid-cols-3 gap-8">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         {/* LEFT: ITEMS */}
-        <div className="lg:col-span-2 space-y-4">
+        <div className="lg:col-span-2 space-y-3">
           <AnimatePresence initial={false}>
             {items.map((item) => (
               <motion.div
                 key={item.id}
                 layout
-                initial={{ opacity: 0, y: 10 }}
+                initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, x: -20 }}
-                transition={{ duration: 0.25 }}
-                className="flex items-center gap-4 rounded-2xl border border-border/60 bg-card p-4 shadow-sm hover:shadow-premium hover:border-primary/30 hover:-translate-y-0.5 transition-all duration-300"
+                exit={{ opacity: 0, x: -16 }}
+                transition={{ duration: 0.2 }}
+                className="flex items-center gap-4 rounded-xl border border-border bg-card p-4 transition-colors hover:border-foreground/20"
               >
-                <div className="relative w-20 h-20 rounded-xl overflow-hidden border border-border/60 shrink-0">
+                <div className="relative w-20 h-20 rounded-lg overflow-hidden border border-border bg-secondary shrink-0">
                   <Image
                     src={item.image}
                     alt={item.name}
@@ -112,34 +102,36 @@ export default function CartPage() {
                 </div>
 
                 <div className="flex-1 min-w-0">
-                  <h2 className="font-medium text-foreground line-clamp-1">{item.name}</h2>
+                  <h2 className="font-medium text-sm text-foreground line-clamp-1">{item.name}</h2>
                   <div className="flex items-baseline gap-2 mt-0.5">
-                    <p className="text-sm text-warm font-semibold">
+                    <p className="text-sm text-foreground font-semibold tabular-price">
                       {formatPrice(item.price * item.quantity)}
                     </p>
                     {item.quantity > 1 && (
-                      <p className="text-xs text-muted-foreground">
+                      <p className="text-xs text-muted-foreground tabular-price">
                         ({formatPrice(item.price)} each)
                       </p>
                     )}
                   </div>
 
-                  <div className="flex items-center gap-1 mt-2.5 w-fit rounded-full border border-border/60 bg-secondary/40 p-1">
+                  <div className="flex items-center gap-1 mt-2.5 w-fit rounded-lg border border-border bg-secondary/50 p-0.5">
                     <button
+                      type="button"
                       onClick={() => updateQuantity(item.id, item.quantity - 1)}
-                      className="h-7 w-7 rounded-full flex items-center justify-center text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground transition-colors"
+                      className="h-7 w-7 rounded-md flex items-center justify-center text-muted-foreground hover:bg-background hover:text-foreground transition-colors"
                       aria-label="Decrease quantity"
                     >
                       <Minus className="w-3.5 h-3.5" />
                     </button>
 
-                    <span className="min-w-[24px] text-center text-sm font-medium text-foreground">
+                    <span className="min-w-[28px] text-center text-xs font-medium text-foreground tabular-price">
                       {item.quantity}
                     </span>
 
                     <button
+                      type="button"
                       onClick={() => updateQuantity(item.id, item.quantity + 1)}
-                      className="h-7 w-7 rounded-full flex items-center justify-center text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground transition-colors"
+                      className="h-7 w-7 rounded-md flex items-center justify-center text-muted-foreground hover:bg-background hover:text-foreground transition-colors"
                       aria-label="Increase quantity"
                     >
                       <Plus className="w-3.5 h-3.5" />
@@ -148,8 +140,9 @@ export default function CartPage() {
                 </div>
 
                 <button
+                  type="button"
                   onClick={() => removeItem(item.id)}
-                  className="shrink-0 h-9 w-9 rounded-full flex items-center justify-center text-accent hover:bg-accent/10 transition-colors"
+                  className="shrink-0 h-9 w-9 rounded-lg flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
                   aria-label={`Remove ${item.name}`}
                 >
                   <Trash2 className="w-4 h-4" />
@@ -161,48 +154,48 @@ export default function CartPage() {
 
         {/* RIGHT: SUMMARY */}
         <div className="lg:col-span-1">
-          <Card className="sticky top-24 border-border/60">
+          <Card className="sticky top-24">
             <CardHeader>
-              <CardTitle className="text-lg">Order Summary</CardTitle>
+              <CardTitle className="text-base font-semibold">Order summary</CardTitle>
             </CardHeader>
 
-            <CardContent className="space-y-2.5 text-sm">
+            <CardContent className="space-y-3 text-sm">
               {subtotal < 100 && (
-                <div className="mb-1 space-y-1.5">
-                  <p className="text-xs text-muted-foreground">
-                    Add <span className="text-warm font-medium">{formatPrice(100 - subtotal)}</span> more for free shipping
+                <div className="mb-2 space-y-1.5 pb-3 border-b border-border">
+                  <p className="text-xs text-muted-foreground tabular-price">
+                    Add <span className="text-foreground font-medium">{formatPrice(100 - subtotal)}</span> more for free shipping
                   </p>
-                  <div className="h-1.5 rounded-full bg-secondary/60 overflow-hidden">
+                  <div className="h-1.5 rounded-full bg-secondary overflow-hidden">
                     <div
-                      className="h-full rounded-full bg-gradient-to-r from-primary to-warm transition-all duration-500"
+                      className="h-full rounded-full bg-primary transition-all duration-300"
                       style={{ width: `${Math.min(100, (subtotal / 100) * 100)}%` }}
                     />
                   </div>
                 </div>
               )}
 
-              <div className="flex justify-between text-muted-foreground">
+              <div className="flex justify-between text-muted-foreground tabular-price">
                 <span>Subtotal</span>
                 <span className="text-foreground">{formatPrice(subtotal)}</span>
               </div>
 
-              <div className="flex justify-between text-muted-foreground">
+              <div className="flex justify-between text-muted-foreground tabular-price">
                 <span>Shipping</span>
-                <span className="text-foreground">{formatPrice(shipping)}</span>
+                <span className="text-foreground">{shipping === 0 ? 'Free' : formatPrice(shipping)}</span>
               </div>
 
-              <div className="flex justify-between text-muted-foreground">
+              <div className="flex justify-between text-muted-foreground tabular-price">
                 <span>Estimated tax</span>
                 <span className="text-foreground">{formatPrice(tax)}</span>
               </div>
 
-              <div className="border-t border-border pt-3 flex justify-between items-baseline">
+              <div className="border-t border-border pt-3 flex justify-between items-baseline tabular-price">
                 <span className="font-semibold text-foreground">Total</span>
-                <span className="text-xl font-bold text-warm">{formatPrice(total)}</span>
+                <span className="text-xl font-semibold text-foreground">{formatPrice(total)}</span>
               </div>
 
-              <p className="flex items-center gap-1.5 text-xs text-muted-foreground pt-2">
-                <Lock className="w-3 h-3" />
+              <p className="flex items-center gap-1.5 text-xs text-muted-foreground pt-1">
+                <Lock className="w-3.5 h-3.5" />
                 Secure checkout via Stripe
               </p>
             </CardContent>
@@ -210,13 +203,13 @@ export default function CartPage() {
             <CardFooter className="flex flex-col gap-2">
               <Button size="lg" className="w-full" asChild>
                 <Link href="/checkout">
-                  Proceed to Checkout
+                  Proceed to checkout
                   <ArrowRight className="w-4 h-4" />
                 </Link>
               </Button>
 
               <Button variant="ghost" size="sm" className="w-full" asChild>
-                <Link href="/products">Continue Shopping</Link>
+                <Link href="/products">Continue shopping</Link>
               </Button>
             </CardFooter>
           </Card>

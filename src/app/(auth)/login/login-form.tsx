@@ -1,13 +1,12 @@
 'use client';
 
 import { useState } from 'react';
-import Image from 'next/image';
 import { signIn } from 'next-auth/react';
+import { ZkrMark } from '@/components/brand/zkr-mark';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { motion } from 'framer-motion';
 import { Mail, Lock, Eye, EyeOff, Loader2, Github } from 'lucide-react';
 import { loginSchema, LoginInput } from '@/lib/validations';
 import { resendVerificationEmail } from '@/services/auth.service';
@@ -120,33 +119,17 @@ export default function LoginPage({
   };
 
   return (
-    <div className="relative min-h-screen flex items-center justify-center bg-secondary/40 p-4 overflow-hidden">
-      <div className="absolute -top-40 left-1/3 h-[400px] w-[400px] rounded-full bg-primary/[0.08] blur-[120px] pointer-events-none" />
-      <div className="absolute bottom-0 right-1/4 h-[300px] w-[300px] rounded-full bg-accent/[0.06] blur-[100px] pointer-events-none" />
+    <div className="min-h-[calc(100vh-68px)] flex items-center justify-center bg-secondary/40 p-4">
+      <div className="w-full max-w-md">
+        <Card className="shadow-premium">
 
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5 }}
-        className="relative w-full max-w-md"
-      >
-        <Card className="border-border/60 shadow-premium">
-
-          <CardHeader className="text-center space-y-3">
-            <div className="mx-auto w-14 h-14 relative rounded-2xl bg-foreground/[0.03] border border-border p-2">
-              <Image
-                src="/logo.png"
-                alt="ZKR E-Commerce"
-                fill
-                priority
-                className="object-contain p-1"
-              />
+          <CardHeader className="text-center space-y-2.5">
+            <div className="mx-auto w-12 h-12 relative rounded-lg bg-secondary border border-border flex items-center justify-center">
+              <ZkrMark size={28} priority />
             </div>
 
-            <p className="text-[11px] font-semibold tracking-widest uppercase text-warm">Premium Shopping Experience</p>
-
-            <CardTitle className="text-2xl font-bold">
-              Welcome back
+            <CardTitle className="font-editorial text-3xl text-foreground">
+              Sign in to ZKR
             </CardTitle>
 
             <CardDescription>
@@ -306,7 +289,7 @@ export default function LoginPage({
           </CardFooter>
 
         </Card>
-      </motion.div>
+      </div>
     </div>
   );
 }

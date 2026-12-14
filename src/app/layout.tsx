@@ -1,5 +1,4 @@
 import type { Metadata, Viewport } from "next";
-import { Inter, JetBrains_Mono } from "next/font/google";
 
 import { ThemeProvider } from "@/components/providers/theme-provider";
 import { AuthProvider } from "@/components/providers/auth-provider";
@@ -13,43 +12,36 @@ import { Toaster } from "@/components/ui/toaster";
 
 import "./globals.css";
 
-const inter = Inter({
-  subsets: ["latin"],
-  variable: "--font-inter",
-});
-
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ["latin"],
-  variable: "--font-mono",
-});
-
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"),
   title: {
-    default: "ZKR E-Commerce",
-    template: "%s | ZKR E-Commerce",
+    default: "ZKR Store",
+    template: "%s | ZKR Store",
   },
   description:
-    "ZKR E-Commerce — Premium Shopping Experience. Modern online shopping platform with quality products and secure checkout.",
+    "ZKR Store — Curated technology, audio, home, and everyday lifestyle essentials with fast shipping and secure checkout.",
   keywords: [
-    "ecommerce",
-    "online store",
-    "shopping",
-    "products",
+    "ZKR Store",
     "ZKR",
+    "electronics",
+    "audio",
+    "lifestyle",
+    "online store",
   ],
   authors: [
     {
-      name: "ZKR E-Commerce",
+      name: "ZKR Store",
     },
   ],
-  creator: "ZKR E-Commerce",
+  creator: "ZKR Store",
   openGraph: {
-    title: "ZKR E-Commerce",
+    title: "ZKR Store",
     description:
-      "Modern ecommerce platform for online shopping.",
+      "Curated technology, audio, home, and everyday lifestyle essentials.",
     type: "website",
     locale: "en_US",
-    siteName: "ZKR E-Commerce",
+    siteName: "ZKR Store",
+    images: ["/og-image.jpg"],
   },
   robots: {
     index: true,
@@ -59,8 +51,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#FFFFFF' },
-    { media: '(prefers-color-scheme: dark)', color: '#0A0F1F' },
+    { media: "(prefers-color-scheme: light)", color: "#FAF8F5" },
+    { media: "(prefers-color-scheme: dark)", color: "#0D1117" },
   ],
 };
 
@@ -71,22 +63,31 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body
-        className={`${inter.variable} ${jetbrainsMono.variable} min-h-screen bg-background`}
-      >
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        {/* eslint-disable-next-line @next/next/no-page-custom-font */}
+        <link
+          rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+        />
+      </head>
+      <body className="min-h-screen bg-background">
         <ThemeProvider>
           <AuthProvider>
             <QueryProvider>
               <WishlistSync />
-              <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
-                <div className="absolute -top-40 left-1/4 h-[500px] w-[500px] rounded-full bg-primary/[0.05] dark:bg-primary/[0.07] blur-[120px]" />
-                <div className="absolute top-1/3 -right-40 h-[500px] w-[500px] rounded-full bg-accent/[0.04] dark:bg-primary/[0.15] blur-[120px]" />
-              </div>
+              <a
+                href="#main-content"
+                className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-lg focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+              >
+                Skip to content
+              </a>
 
               <ScrollProgress />
               <Navbar />
 
-              <main className="pt-[68px] min-h-screen">
+              <main id="main-content" className="pt-[68px] min-h-screen">
                 {children}
               </main>
 

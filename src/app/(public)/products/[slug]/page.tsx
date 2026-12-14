@@ -1,4 +1,3 @@
-import Image from 'next/image';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import {
@@ -9,6 +8,7 @@ import {
 } from 'lucide-react';
 
 import { getProductBySlug } from '@/services/product.service';
+import { ProductGallery } from '@/components/ecommerce/product-gallery';
 import { ProductPurchasePanel } from '@/components/ecommerce/product-purchase-panel';
 import { ReviewsSection } from '@/components/ecommerce/reviews-section';
 import { ProductRecommendations } from '@/components/ecommerce/product-recommendations';
@@ -93,130 +93,95 @@ export default async function ProductPage({ params }: Props) {
   const mainImage = product.images?.[0]?.url || '/placeholder.jpg';
 
   return (
-    <div className="container mx-auto px-4 py-8">
+    <div className="container mx-auto px-4 py-8 md:py-12">
       {/* Breadcrumbs */}
-      <nav className="flex items-center gap-2 text-sm text-muted-foreground mb-6">
-        <Link href="/" className="hover:text-foreground">
+      <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs text-muted-foreground mb-8 overflow-x-auto whitespace-nowrap">
+        <Link href="/" className="hover:text-foreground transition-colors">
           Home
         </Link>
-        <span>/</span>
-        <Link href="/products" className="hover:text-foreground">
+        <span aria-hidden="true">/</span>
+        <Link href="/products" className="hover:text-foreground transition-colors">
           Products
         </Link>
-        <span>/</span>
+        <span aria-hidden="true">/</span>
         <Link
           href={`/products?category=${product.category.slug}`}
-          className="hover:text-foreground"
+          className="hover:text-foreground transition-colors"
         >
           {product.category.name}
         </Link>
-        <span>/</span>
-        <span className="text-foreground">{product.name}</span>
+        <span aria-hidden="true">/</span>
+        <span className="text-foreground font-medium truncate">{product.name}</span>
       </nav>
 
-      <div className="grid lg:grid-cols-2 gap-12 mb-16">
+      <div className="grid lg:grid-cols-2 gap-10 lg:gap-14 mb-16">
         {/* Images */}
-        <div className="space-y-4">
-          <div className="relative aspect-square rounded-2xl overflow-hidden bg-muted">
-            <Image
-              src={mainImage}
-              alt={product.name}
-              fill
-              sizes="(max-width: 768px) 100vw, 50vw"
-              className="object-cover"
-              priority
-            />
-
-            {discount > 0 && (
-              <Badge
-                variant="accent"
-                className="absolute top-4 left-4 text-base px-3 py-1"
-              >
-                -{discount}%
-              </Badge>
-            )}
-          </div>
-
-          {product.images?.length > 1 && (
-            <div className="grid grid-cols-4 gap-2">
-              {product.images.slice(0, 4).map((img: ProductImage, i: number) => (
-                <div
-                  key={img.id ?? i}
-                  className="relative aspect-square rounded-lg overflow-hidden bg-muted cursor-pointer hover:ring-2 ring-primary"
-                >
-                  <Image
-                    src={img.url}
-                    alt={img.alt || product.name}
-                    fill
-                    className="object-cover"
-                    sizes="150px"
-                  />
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+        <ProductGallery
+          images={product.images}
+          productName={product.name}
+          discount={discount}
+        />
 
         {/* Info */}
         <div className="space-y-6">
           <div>
-            <p className="text-sm text-muted-foreground mb-2">
-              {product.category.name}
-            </p>
-            <h1 className="text-3xl md:text-4xl font-bold mb-2">
+            <div className="flex items-center gap-2 text-xs text-muted-foreground mb-2">
+              <span>{product.category.name}</span>
+              {product.brand && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>{product.brand.name}</span>
+                </>
+              )}
+            </div>
+            <h1 className="font-editorial text-3xl md:text-4xl lg:text-5xl text-foreground leading-[1.08]">
               {product.name}
             </h1>
-
-            {product.brand && (
-              <p className="text-sm text-muted-foreground">
-                By {product.brand.name}
-              </p>
-            )}
           </div>
 
           {/* Rating */}
-          <div className="flex items-center gap-3">
-            <div className="flex gap-0.5">
-              {Array.from({ length: 5 }).map((_, i: number) => (
-                <Star
-                  key={i}
-                  className={`w-5 h-5 ${
-                    i < Math.round(product.avgRating)
-                      ? 'fill-warm text-warm'
-                      : 'text-muted-foreground'
-                  }`}
-                />
-              ))}
+          {product.ratings.length > 0 ? (
+            <div className="flex items-center gap-2.5">
+              <div className="flex gap-0.5" aria-label={`${product.avgRating.toFixed(1)} out of 5 stars`}>
+                {Array.from({ length: 5 }).map((_, i: number) => (
+                  <Star
+                    key={i}
+                    className={`w-4 h-4 ${
+                      i < Math.round(product.avgRating)
+                        ? 'fill-warm text-warm'
+                        : 'text-muted-foreground/40'
+                    }`}
+                  />
+                ))}
+              </div>
+              <span className="text-sm text-muted-foreground tabular-price">
+                {product.avgRating.toFixed(1)} ({product.ratings.length} {product.ratings.length === 1 ? 'review' : 'reviews'})
+              </span>
             </div>
-
-            <span className="text-sm text-muted-foreground">
-              {product.avgRating.toFixed(1)} ({product.ratings.length} reviews)
-            </span>
-          </div>
+          ) : (
+            <p className="text-xs text-muted-foreground">No reviews yet</p>
+          )}
 
           {/* Price */}
-          <div className="flex items-baseline gap-3">
-            <span className="text-4xl font-bold">
+          <div className="flex items-baseline gap-3 pb-2 border-b border-border">
+            <span className="text-3xl font-semibold text-foreground tabular-price">
               {formatPrice(Number(product.price))}
             </span>
 
             {product.compareAtPrice && (
               <>
-                <span className="text-xl text-muted-foreground line-through">
+                <span className="text-lg text-muted-foreground line-through tabular-price">
                   {formatPrice(Number(product.compareAtPrice))}
                 </span>
 
                 <Badge variant="accent">
-                  Save{' '}
-                  {formatPrice(
-                    Number(product.compareAtPrice) - Number(product.price)
-                  )}
+                  Save {formatPrice(Number(product.compareAtPrice) - Number(product.price))}
                 </Badge>
               </>
             )}
           </div>
 
-          <p className="text-muted-foreground">
+          <p className="text-sm md:text-base text-muted-foreground leading-relaxed">
             {product.shortDescription || product.description}
           </p>
 
@@ -237,22 +202,22 @@ export default async function ProductPage({ params }: Props) {
               {
                 icon: Truck,
                 label: 'Free shipping',
-                desc: 'On orders $100+',
+                desc: 'Orders $100+',
               },
               {
                 icon: Shield,
                 label: 'Secure payment',
-                desc: 'SSL encrypted',
+                desc: 'Stripe checkout',
               },
               {
                 icon: RefreshCw,
                 label: 'Easy returns',
-                desc: '30-day policy',
+                desc: '30-day window',
               },
             ].map((feature, i: number) => (
-              <div key={i} className="text-center space-y-1">
-                <feature.icon className="w-6 h-6 mx-auto text-primary" />
-                <p className="text-xs font-medium">{feature.label}</p>
+              <div key={i} className="space-y-1">
+                <feature.icon className="w-4 h-4 text-primary" />
+                <p className="text-xs font-medium text-foreground">{feature.label}</p>
                 <p className="text-xs text-muted-foreground">
                   {feature.desc}
                 </p>
@@ -264,9 +229,9 @@ export default async function ProductPage({ params }: Props) {
 
       {/* Description */}
       {product.description && (
-        <section className="mb-16">
-          <h2 className="text-2xl font-bold mb-4">Description</h2>
-          <div className="prose dark:prose-invert max-w-none">
+        <section className="mb-16 pt-10 border-t border-border">
+          <h2 className="font-editorial text-2xl md:text-3xl mb-4">Product details</h2>
+          <div className="max-w-2xl text-sm md:text-base text-muted-foreground leading-relaxed">
             <p>{product.description}</p>
           </div>
         </section>

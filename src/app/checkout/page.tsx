@@ -146,51 +146,44 @@ export default function CheckoutPage() {
 
   if (items.length === 0) {
     return (
-      <div className="relative min-h-[70vh] flex items-center justify-center px-4 overflow-hidden">
-        <div className="absolute top-1/3 left-1/2 -translate-x-1/2 h-[300px] w-[400px] rounded-full bg-primary/[0.06] blur-[100px] pointer-events-none" />
-        <motion.div
-          initial={{ opacity: 0, y: 16 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="relative text-center max-w-md"
-        >
-          <div className="mx-auto w-16 h-16 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center mb-5">
-            <ShoppingBag className="w-7 h-7 text-primary" />
+      <div className="min-h-[70vh] flex items-center justify-center px-4">
+        <div className="text-center max-w-md rounded-xl border border-border bg-card p-8">
+          <div className="mx-auto w-12 h-12 rounded-lg bg-secondary border border-border flex items-center justify-center mb-4">
+            <ShoppingBag className="w-5 h-5 text-muted-foreground" />
           </div>
-          <h1 className="text-2xl font-bold text-foreground">Your cart is empty</h1>
-          <p className="text-muted-foreground mt-2">
-            Add a few things you love and come back to check out.
+          <h1 className="font-editorial text-3xl text-foreground">Your cart is empty</h1>
+          <p className="text-sm text-muted-foreground mt-2">
+            Add items from the catalog before proceeding to checkout.
           </p>
           <Button size="lg" className="mt-6" onClick={() => router.push('/products')}>
-            Continue Shopping
+            Browse catalog
           </Button>
-        </motion.div>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="relative max-w-6xl mx-auto py-10 md:py-14 px-4">
-      <div className="absolute -top-20 left-1/4 h-[350px] w-[350px] rounded-full bg-primary/[0.06] blur-[110px] pointer-events-none" />
-
-      <div className="relative mb-8 md:mb-10">
-        <h1 className="text-3xl font-bold text-foreground">Checkout</h1>
+    <div className="max-w-6xl mx-auto py-10 md:py-14 px-4">
+      <div className="mb-8 pb-6 border-b border-border">
+        <h1 className="font-editorial text-4xl text-foreground">Checkout</h1>
         <p className="text-muted-foreground text-sm mt-1">
-          Almost there — review your details before secure payment.
+          Enter your shipping details before continuing to Stripe payment.
         </p>
       </div>
 
       {/* PROGRESS INDICATOR */}
-      <div className="relative flex items-center mb-10 md:mb-12 max-w-2xl">
+      <div className="flex items-center mb-10 max-w-2xl">
         {steps.map((step, i) => (
           <div key={step.label} className="flex items-center flex-1 last:flex-none">
-            <div className="flex flex-col items-center gap-2">
+            <div className="flex flex-col items-center gap-1.5">
               <div
-                className={`h-9 w-9 rounded-full flex items-center justify-center text-xs font-semibold border-2 transition-colors duration-300 ${
+                className={`h-8 w-8 rounded-full flex items-center justify-center text-xs font-semibold border transition-colors ${
                   step.done
                     ? 'bg-primary border-primary text-primary-foreground'
                     : step.current
-                    ? 'border-warm text-warm bg-warm/10'
-                    : 'border-border text-muted-foreground'
+                    ? 'border-primary text-primary bg-primary/10'
+                    : 'border-border text-muted-foreground bg-background'
                 }`}
               >
                 {step.done ? <Check className="w-4 h-4" /> : i + 1}
@@ -205,7 +198,7 @@ export default function CheckoutPage() {
             </div>
             {i < steps.length - 1 && (
               <div
-                className={`h-[2px] flex-1 mx-2 mb-5 rounded-full transition-colors duration-300 ${
+                className={`h-px flex-1 mx-2 mb-5 transition-colors ${
                   step.done ? 'bg-primary' : 'bg-border'
                 }`}
               />
