@@ -1,12 +1,28 @@
 'use server';
 
+import { headers } from 'next/headers';
 import { revalidatePath } from 'next/cache';
 import prisma from '@/lib/prisma';
 import { hashPassword } from '@/lib/auth';
-import { registerSchema, RegisterInput } from '@/lib/validations';
+import {
+  registerSchema,
+  RegisterInput,
+  passwordSchema,
+} from '@/lib/validations';
 import { sendVerificationEmail } from '@/lib/email';
-import { AppError } from '@/lib/auth-errors';
+import { normalizeEmail } from '@/lib/auth-policy';
+import {
+  createPurposeToken,
+  isPurposeToken,
+  tokenPrefix,
+} from '@/lib/token-purpose';
+import { checkAuthRateLimit, AUTH_RATE_LIMITS } from '@/lib/auth-rate-limit';
+import { getClientIp } from '@/lib/request-ip';
 import { nanoid } from 'nanoid';
+
+function currentIp(): string {
+  return getClientIp(headers() as unknown as Record<string, string | string[] | undefined>);
+}
 
 export async function registerUser(data: RegisterInput) {
   try {
@@ -15,10 +31,23 @@ export async function registerUser(data: RegisterInput) {
       return { success: false, error: 'Invalid data' };
     }
 
-    const { firstName, lastName, email, password } = parsed.data;
+    const limit = await checkAuthRateLimit(
+      `register:ip:${currentIp()}`,
+      AUTH_RATE_LIMITS.registerIp
+    );
+
+    if (!limit.success) {
+      return {
+        success: false,
+        error: 'Too many attempts. Please try again later.',
+      };
+    }
+
+    const { firstName, lastName, password } = parsed.data;
+    const email = normalizeEmail(parsed.data.email);
 
     const existing = await prisma.user.findUnique({
-      where: { email: email.toLowerCase() },
+      where: { email },
     });
 
     if (existing) {
@@ -26,22 +55,31 @@ export async function registerUser(data: RegisterInput) {
     }
 
     const hashedPassword = await hashPassword(password);
-    const verificationToken = nanoid(32);
+    const verificationToken = createPurposeToken('verify', nanoid(32));
 
     const user = await prisma.user.create({
       data: {
         firstName,
         lastName,
         name: `${firstName} ${lastName}`,
-        email: email.toLowerCase(),
+        email,
         password: hashedPassword,
         emailVerified: null,
       },
     });
 
+    // Replace any previous verification token for this address so only the
+    // newest link works.
+    await prisma.verificationToken.deleteMany({
+      where: {
+        identifier: email,
+        token: { startsWith: tokenPrefix('verify') },
+      },
+    });
+
     await prisma.verificationToken.create({
       data: {
-        identifier: email.toLowerCase(),
+        identifier: email,
         token: verificationToken,
         expires: new Date(Date.now() + 24 * 60 * 60 * 1000),
       },
@@ -58,6 +96,11 @@ export async function registerUser(data: RegisterInput) {
 
 export async function verifyEmail(token: string) {
   try {
+    // Only tokens issued for email verification are accepted here.
+    if (!isPurposeToken(token, 'verify')) {
+      return { success: false, error: 'Invalid or expired token' };
+    }
+
     const verificationToken = await prisma.verificationToken.findUnique({
       where: { token },
     });
@@ -85,26 +128,54 @@ export async function verifyEmail(token: string) {
 
 export async function forgotPassword(email: string) {
   try {
+    const normalizedEmail = normalizeEmail(email);
+
+    const ipLimit = await checkAuthRateLimit(
+      `forgot:ip:${currentIp()}`,
+      AUTH_RATE_LIMITS.forgotIp
+    );
+    const emailLimit = await checkAuthRateLimit(
+      `forgot:email:${normalizedEmail}`,
+      AUTH_RATE_LIMITS.forgotEmail
+    );
+
+    if (!ipLimit.success || !emailLimit.success) {
+      return {
+        success: false,
+        error: 'Too many reset requests. Please try again later.',
+      };
+    }
+
     const user = await prisma.user.findUnique({
-      where: { email: email.toLowerCase() },
+      where: { email: normalizedEmail },
     });
 
-    if (!user) {
+    // Always report success so the response does not reveal registered emails.
+    if (!user || !user.password) {
       return { success: true };
     }
 
-    const token = nanoid(32);
+    // Only replace password-reset tokens. Pending email-verification tokens
+    // must keep working.
+    await prisma.verificationToken.deleteMany({
+      where: {
+        identifier: normalizedEmail,
+        token: { startsWith: tokenPrefix('reset') },
+      },
+    });
+
+    const token = createPurposeToken('reset', nanoid(32));
 
     await prisma.verificationToken.create({
       data: {
-        identifier: email.toLowerCase(),
+        identifier: normalizedEmail,
         token,
         expires: new Date(Date.now() + 60 * 60 * 1000),
       },
     });
 
     await import('@/lib/email').then(({ sendPasswordResetEmail }) =>
-      sendPasswordResetEmail(email, token)
+      sendPasswordResetEmail(normalizedEmail, token)
     );
 
     return { success: true };
@@ -116,6 +187,35 @@ export async function forgotPassword(email: string) {
 
 export async function resetPassword(token: string, newPassword: string) {
   try {
+    // Only tokens issued by forgotPassword can change a password. An
+    // email-verification token must not be usable here.
+    if (!isPurposeToken(token, 'reset')) {
+      return { success: false, error: 'Invalid or expired token' };
+    }
+
+    const limit = await checkAuthRateLimit(
+      `reset:ip:${currentIp()}`,
+      AUTH_RATE_LIMITS.resetIp
+    );
+
+    if (!limit.success) {
+      return {
+        success: false,
+        error: 'Too many attempts. Please try again later.',
+      };
+    }
+
+    // Validate with the same password policy used at registration.
+    const parsedPassword = passwordSchema.safeParse(newPassword);
+
+    if (!parsedPassword.success) {
+      return {
+        success: false,
+        error:
+          parsedPassword.error.errors[0]?.message || 'Invalid new password',
+      };
+    }
+
     const verificationToken = await prisma.verificationToken.findUnique({
       where: { token },
     });
@@ -124,15 +224,20 @@ export async function resetPassword(token: string, newPassword: string) {
       return { success: false, error: 'Invalid or expired token' };
     }
 
-    const hashedPassword = await hashPassword(newPassword);
+    const hashedPassword = await hashPassword(parsedPassword.data);
 
     await prisma.user.update({
       where: { email: verificationToken.identifier },
       data: { password: hashedPassword },
     });
 
-    await prisma.verificationToken.delete({
-      where: { token },
+    // Invalidate every outstanding reset link for this account, including the
+    // one just used.
+    await prisma.verificationToken.deleteMany({
+      where: {
+        identifier: verificationToken.identifier,
+        token: { startsWith: tokenPrefix('reset') },
+      },
     });
 
     return { success: true };

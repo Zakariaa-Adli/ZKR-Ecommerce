@@ -1,8 +1,10 @@
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { ArrowLeft, Mail, Calendar, Package, Star } from 'lucide-react';
 
 import { adminGetCustomer } from '@/services/admin-user.service';
+import { getAuthenticatedUser } from '@/lib/authz';
+import { hasPermission } from '@/lib/permissions';
 import { formatPrice } from '@/lib/utils';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { OrderStatusBadge } from '@/components/ecommerce/order-status-badge';
@@ -16,6 +18,12 @@ export default async function AdminCustomerDetailPage({
 }: {
   params: { id: string };
 }) {
+  const user = await getAuthenticatedUser();
+
+  if (!user || !hasPermission(user.role, 'customers:read')) {
+    redirect('/admin');
+  }
+
   const customer = await adminGetCustomer(params.id).catch(() => null);
 
   if (!customer) notFound();

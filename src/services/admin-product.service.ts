@@ -1,29 +1,19 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { auth } from '@/lib/auth';
 import prisma from '@/lib/prisma';
 import { slugify } from '@/lib/utils';
 import { cacheDelPattern } from '@/lib/redis';
-import { ForbiddenError, UnauthorizedError, NotFoundError } from '@/lib/auth-errors';
+import { NotFoundError } from '@/lib/auth-errors';
+import { requirePermission } from '@/lib/authz';
 import { productAdminSchema, type ProductAdminInput } from '@/lib/validations';
 
-const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN', 'MANAGER'];
-
 /**
- * Every admin product mutation re-checks the session and role itself.
+ * Every admin product action re-checks the current database role itself.
  * Middleware already blocks page navigation to /admin for non-admins, but
  * these are server actions that could in principle be invoked directly, so
  * they can't rely on the page-level guard alone.
  */
-async function requireAdmin() {
-  const session = await auth();
-  if (!session?.user) throw new UnauthorizedError();
-  if (!ADMIN_ROLES.includes((session.user as any).role)) {
-    throw new ForbiddenError('You do not have permission to manage products.');
-  }
-  return session.user;
-}
 
 async function uniqueSlug(base: string, ignoreId?: string) {
   let slug = slugify(base);
@@ -38,7 +28,7 @@ async function uniqueSlug(base: string, ignoreId?: string) {
 }
 
 export async function adminListProducts(params: { search?: string; page?: number } = {}) {
-  await requireAdmin();
+  await requirePermission('catalog:read');
 
   const { search, page = 1 } = params;
   const limit = 20;
@@ -69,7 +59,7 @@ export async function adminListProducts(params: { search?: string; page?: number
 }
 
 export async function adminGetProduct(id: string) {
-  await requireAdmin();
+  await requirePermission('catalog:read');
 
   const product = await prisma.product.findUnique({
     where: { id },
@@ -81,7 +71,7 @@ export async function adminGetProduct(id: string) {
 }
 
 export async function adminGetCategoriesAndBrands() {
-  await requireAdmin();
+  await requirePermission('catalog:read');
 
   const [categories, brands] = await Promise.all([
     prisma.category.findMany({ orderBy: { name: 'asc' }, select: { id: true, name: true } }),
@@ -110,7 +100,7 @@ function normalizeInput(data: ProductAdminInput) {
 }
 
 export async function createProduct(rawData: ProductAdminInput) {
-  await requireAdmin();
+  await requirePermission('catalog:write');
 
   const data = productAdminSchema.parse(rawData);
   const slug = await uniqueSlug(data.name);
@@ -130,7 +120,7 @@ export async function createProduct(rawData: ProductAdminInput) {
 }
 
 export async function updateProduct(id: string, rawData: ProductAdminInput) {
-  await requireAdmin();
+  await requirePermission('catalog:write');
 
   const data = productAdminSchema.parse(rawData);
   const slug = await uniqueSlug(data.name, id);
@@ -170,7 +160,7 @@ export async function updateProduct(id: string, rawData: ProductAdminInput) {
 }
 
 export async function deleteProduct(id: string) {
-  await requireAdmin();
+  await requirePermission('catalog:write');
 
   // Soft delete — keeps order history intact for any past orders that
   // reference this product.

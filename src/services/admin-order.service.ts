@@ -1,11 +1,9 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { auth } from '@/lib/auth';
 import prisma from '@/lib/prisma';
-import { ForbiddenError, UnauthorizedError, NotFoundError, AppError } from '@/lib/auth-errors';
-
-const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN', 'MANAGER'];
+import { NotFoundError, AppError } from '@/lib/auth-errors';
+import { requirePermission } from '@/lib/authz';
 
 const VALID_STATUSES = [
   'PENDING',
@@ -19,26 +17,18 @@ const VALID_STATUSES = [
 ];
 
 /**
- * Every admin order mutation re-checks the session and role itself —
+ * Every admin order action re-checks the current database role itself —
  * mirrors the same defense-in-depth pattern used in admin-product.service.ts,
  * since these are server actions that could in principle be invoked
  * directly and shouldn't rely on the page-level guard alone.
  */
-async function requireAdmin() {
-  const session = await auth();
-  if (!session?.user) throw new UnauthorizedError();
-  if (!ADMIN_ROLES.includes((session.user as any).role)) {
-    throw new ForbiddenError('You do not have permission to manage orders.');
-  }
-  return session.user;
-}
 
 export async function adminListOrders(params: {
   search?: string;
   status?: string;
   page?: number;
 } = {}) {
-  await requireAdmin();
+  await requirePermission('orders:read');
 
   const { search, status, page = 1 } = params;
   const limit = 20;
@@ -75,7 +65,7 @@ export async function adminListOrders(params: {
 }
 
 export async function adminGetOrder(orderNumber: string) {
-  await requireAdmin();
+  await requirePermission('orders:read');
 
   const order = await prisma.order.findUnique({
     where: { orderNumber },
@@ -92,7 +82,7 @@ export async function adminGetOrder(orderNumber: string) {
 }
 
 export async function adminUpdateOrderStatus(orderNumber: string, status: string) {
-  await requireAdmin();
+  await requirePermission('orders:write');
 
   if (!VALID_STATUSES.includes(status)) {
     throw new AppError('Invalid order status');

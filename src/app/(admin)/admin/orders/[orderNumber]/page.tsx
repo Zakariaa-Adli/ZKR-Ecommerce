@@ -7,6 +7,8 @@ import { adminGetOrder } from '@/services/admin-order.service';
 import { formatPrice } from '@/lib/utils';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { OrderStatusControl } from '@/components/admin/order-status-control';
+import { getAuthenticatedUser } from '@/lib/authz';
+import { hasPermission } from '@/lib/permissions';
 
 export const metadata = {
   title: 'Order Details — Admin — ZKR E-Commerce',
@@ -17,9 +19,14 @@ export default async function AdminOrderDetailPage({
 }: {
   params: { orderNumber: string };
 }) {
-  const order = await adminGetOrder(params.orderNumber).catch(() => null);
+  const [user, order] = await Promise.all([
+    getAuthenticatedUser(),
+    adminGetOrder(params.orderNumber).catch(() => null),
+  ]);
 
   if (!order) notFound();
+
+  const canUpdate = hasPermission(user?.role, 'orders:write');
 
   const shippingAddress = order.shippingAddress as Record<string, any> | null;
 
@@ -43,7 +50,9 @@ export default async function AdminOrderDetailPage({
             })}
           </p>
         </div>
-        <OrderStatusControl orderNumber={order.orderNumber} status={order.status} />
+        {canUpdate && (
+          <OrderStatusControl orderNumber={order.orderNumber} status={order.status} />
+        )}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

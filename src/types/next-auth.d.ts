@@ -21,5 +21,9 @@ declare module 'next-auth/jwt' {
     id: string;
     role: string;
     twoFactorEnabled: boolean;
+    /** Set when the database account is missing, deleted or suspended. */
+    invalid?: boolean;
+    /** Timestamp of the last database refresh of role/account state. */
+    roleCheckedAt?: number;
   }
 }

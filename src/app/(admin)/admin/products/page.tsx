@@ -9,6 +9,8 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Pagination } from '@/components/ui/pagination';
 import { DeleteProductButton } from '@/components/admin/delete-product-button';
+import { getAuthenticatedUser } from '@/lib/authz';
+import { hasPermission } from '@/lib/permissions';
 
 export const metadata = {
   title: 'Products — Admin — ZKR E-Commerce',
@@ -20,7 +22,14 @@ export default async function AdminProductsPage({
   searchParams: { q?: string; page?: string };
 }) {
   const page = Number(searchParams.page) || 1;
-  const { products, total, pages } = await adminListProducts({ search: searchParams.q, page });
+  const [user, { products, total, pages }] = await Promise.all([
+    getAuthenticatedUser(),
+    adminListProducts({ search: searchParams.q, page }),
+  ]);
+
+  // Read-only roles (EMPLOYEE) must not see write controls. The server
+  // actions still reject them; this keeps the UI honest.
+  const canWrite = hasPermission(user?.role, 'catalog:write');
 
   return (
     <div className="space-y-6">
@@ -29,11 +38,13 @@ export default async function AdminProductsPage({
           <h1 className="text-3xl font-bold">Products</h1>
           <p className="text-muted-foreground">{total} total products</p>
         </div>
-        <Button asChild>
-          <Link href="/admin/products/new">
-            <Plus className="w-4 h-4" /> Add Product
-          </Link>
-        </Button>
+        {canWrite && (
+          <Button asChild>
+            <Link href="/admin/products/new">
+              <Plus className="w-4 h-4" /> Add Product
+            </Link>
+          </Button>
+        )}
       </div>
 
       <form className="relative max-w-sm">
@@ -69,9 +80,13 @@ export default async function AdminProductsPage({
 
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <Link href={`/admin/products/${product.id}/edit`} className="font-medium text-foreground hover:text-primary transition-colors">
-                      {product.name}
-                    </Link>
+                    {canWrite ? (
+                      <Link href={`/admin/products/${product.id}/edit`} className="font-medium text-foreground hover:text-primary transition-colors">
+                        {product.name}
+                      </Link>
+                    ) : (
+                      <span className="font-medium text-foreground">{product.name}</span>
+                    )}
                     {!product.isActive && <Badge variant="outline" size="sm">Inactive</Badge>}
                     {product.isFeatured && <Badge size="sm">Featured</Badge>}
                   </div>
@@ -82,12 +97,14 @@ export default async function AdminProductsPage({
 
                 <p className="font-semibold text-foreground shrink-0">{formatPrice(Number(product.price))}</p>
 
-                <div className="flex items-center gap-1 shrink-0">
-                  <Button variant="ghost" size="sm" asChild>
-                    <Link href={`/admin/products/${product.id}/edit`}>Edit</Link>
-                  </Button>
-                  <DeleteProductButton productId={product.id} productName={product.name} />
-                </div>
+                {canWrite && (
+                  <div className="flex items-center gap-1 shrink-0">
+                    <Button variant="ghost" size="sm" asChild>
+                      <Link href={`/admin/products/${product.id}/edit`}>Edit</Link>
+                    </Button>
+                    <DeleteProductButton productId={product.id} productName={product.name} />
+                  </div>
+                )}
               </div>
             ))}
           </CardContent>

@@ -1,5 +1,7 @@
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { adminGetProduct, adminGetCategoriesAndBrands } from '@/services/admin-product.service';
+import { getAuthenticatedUser } from '@/lib/authz';
+import { hasPermission } from '@/lib/permissions';
 import { ProductForm } from '@/components/admin/product-form';
 
 export const metadata = {
@@ -7,6 +9,12 @@ export const metadata = {
 };
 
 export default async function EditProductPage({ params }: { params: { id: string } }) {
+  const user = await getAuthenticatedUser();
+
+  if (!user || !hasPermission(user.role, 'catalog:write')) {
+    redirect('/admin/products');
+  }
+
   const [{ categories, brands }, product] = await Promise.all([
     adminGetCategoriesAndBrands(),
     adminGetProduct(params.id).catch(() => null),

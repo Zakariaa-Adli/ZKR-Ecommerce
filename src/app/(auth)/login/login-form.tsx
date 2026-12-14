@@ -24,13 +24,19 @@ import {
 } from '@/components/ui/card';
 import { toast } from 'sonner';
 
-export default function LoginPage() {
+export default function LoginPage({
+  providers,
+}: {
+  providers: { google: boolean; github: boolean };
+}) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirect = searchParams.get('redirect') || '/account';
 
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+
+  const hasOAuth = providers.google || providers.github;
 
   const {
     register,
@@ -117,37 +123,44 @@ export default function LoginPage() {
 
           <CardContent className="space-y-4">
 
-            {/* OAuth */}
-            <div className="grid grid-cols-2 gap-3">
-              <Button
-                variant="outline"
-                onClick={() => handleOAuth('google')}
-                disabled={isLoading}
-              >
-                Google
-              </Button>
+            {/* OAuth — only shown when the provider is configured */}
+            {hasOAuth && (
+              <>
+                <div className="grid grid-cols-2 gap-3">
+                  {providers.google && (
+                    <Button
+                      variant="outline"
+                      onClick={() => handleOAuth('google')}
+                      disabled={isLoading}
+                    >
+                      Google
+                    </Button>
+                  )}
 
-              <Button
-                variant="outline"
-                onClick={() => handleOAuth('github')}
-                disabled={isLoading}
-              >
-                <Github className="w-4 h-4 mr-2" />
-                GitHub
-              </Button>
-            </div>
+                  {providers.github && (
+                    <Button
+                      variant="outline"
+                      onClick={() => handleOAuth('github')}
+                      disabled={isLoading}
+                    >
+                      <Github className="w-4 h-4 mr-2" />
+                      GitHub
+                    </Button>
+                  )}
+                </div>
 
-            {/* Divider */}
-            <div className="relative">
-              <div className="absolute inset-0 flex items-center">
-                <span className="w-full border-t" />
-              </div>
-              <div className="relative flex justify-center text-xs uppercase">
-                <span className="bg-background px-2 text-muted-foreground">
-                  Or continue with
-                </span>
-              </div>
-            </div>
+                <div className="relative">
+                  <div className="absolute inset-0 flex items-center">
+                    <span className="w-full border-t" />
+                  </div>
+                  <div className="relative flex justify-center text-xs uppercase">
+                    <span className="bg-background px-2 text-muted-foreground">
+                      Or continue with
+                    </span>
+                  </div>
+                </div>
+              </>
+            )}
 
             {/* Form */}
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
@@ -233,6 +246,10 @@ export default function LoginPage() {
                   'Sign in'
                 )}
               </Button>
+
+              <p className="text-center text-xs text-muted-foreground">
+                New accounts must verify their email before signing in.
+              </p>
 
             </form>
           </CardContent>

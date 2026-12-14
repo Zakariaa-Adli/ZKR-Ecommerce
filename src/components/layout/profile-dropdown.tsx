@@ -24,6 +24,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 
 import { getInitials } from '@/lib/utils';
+import { canAccessAdmin } from '@/lib/permissions';
 
 
 export function ProfileDropdown() {
@@ -38,9 +39,7 @@ export function ProfileDropdown() {
 
   const user = session.user;
 
-  const isAdmin =
-    user.role === 'ADMIN' ||
-    user.role === 'SUPER_ADMIN';
+  const isAdmin = canAccessAdmin(user.role);
 
 
 

@@ -21,20 +21,31 @@ async function requireUserId() {
 export async function getCurrentUserProfile() {
   const userId = await requireUserId();
 
-  return prisma.user.findUnique({
-    where: { id: userId },
-    select: {
-      id: true,
-      email: true,
-      name: true,
-      firstName: true,
-      lastName: true,
-      phone: true,
-      avatar: true,
-      password: true, // only to know if a password exists — never sent to the client form
-      createdAt: true,
-    },
-  });
+  // Never select the password hash. A separate existence check answers the
+  // only question the settings page needs: does this account have a password?
+  const [profile, passwordHolder] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        firstName: true,
+        lastName: true,
+        phone: true,
+        avatar: true,
+        createdAt: true,
+      },
+    }),
+    prisma.user.findFirst({
+      where: { id: userId, password: { not: null } },
+      select: { id: true },
+    }),
+  ]);
+
+  if (!profile) return null;
+
+  return { ...profile, hasPassword: Boolean(passwordHolder) };
 }
 
 export async function updateProfile(rawData: UpdateProfileInput) {

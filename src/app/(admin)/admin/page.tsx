@@ -14,7 +14,10 @@ import {
 import { SalesChart, type SalesChartPoint } from '@/components/admin/sales-chart';
 import { TopProducts, type TopProductRow } from '@/components/admin/top-products';
 import { RecentOrders } from '@/components/admin/recent-orders';
+import { redirect } from 'next/navigation';
 import prisma from '@/lib/prisma';
+import { getAuthenticatedUser } from '@/lib/authz';
+import { hasPermission } from '@/lib/permissions';
 
 export const metadata = {
   title: 'Dashboard — Admin — ZKR E-Commerce',
@@ -32,6 +35,14 @@ function pctChange(current: number, previous: number): { value: string; trend: '
 }
 
 export default async function AdminDashboard() {
+  // Revenue, customer counts and sales charts are manager-level data. An
+  // EMPLOYEE can use the read-only catalog and order views but is sent to
+  // orders instead of seeing business analytics.
+  const user = await getAuthenticatedUser();
+
+  if (!user) redirect('/login?redirect=/admin');
+  if (!hasPermission(user.role, 'analytics:read')) redirect('/admin/orders');
+
   const now = new Date();
   const startOfThisMonth = new Date(now.getFullYear(), now.getMonth(), 1);
   const startOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { getToken } from 'next-auth/jwt';
+import { canAccessAdmin } from '@/lib/permissions';
 
 const publicPaths = [
   '/',
@@ -39,65 +40,58 @@ function matchesPublicPath(pathname: string) {
   });
 }
 
+function authSecret() {
+  return process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET;
+}
+
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  const isPublicPath = matchesPublicPath(pathname);
+  // Auth pages are public, but a signed-in user should not see them.
+  if (pathname === '/login' || pathname === '/register') {
+    const secret = authSecret();
 
-  if (isPublicPath) {
+    // Without a secret NextAuth cannot verify a session. Let the page render
+    // so the misconfiguration is visible instead of throwing in middleware.
+    if (!secret) return NextResponse.next();
+
+    const token = await getToken({ req: request, secret });
+
+    if (token && !token.invalid) {
+      const redirectPath = canAccessAdmin(token.role) ? '/admin' : '/account';
+      return NextResponse.redirect(new URL(redirectPath, request.url));
+    }
+
     return NextResponse.next();
   }
 
-  const token = await getToken({
-   req: request,
-   secret: process.env.AUTH_SECRET!,
-   });
+  if (matchesPublicPath(pathname)) {
+    return NextResponse.next();
+  }
+
+  const token = await getToken({ req: request, secret: authSecret() });
+  const authenticated = token && !token.invalid ? token : null;
 
   // Admin protection
   if (adminPaths.some((path) => pathname.startsWith(path))) {
-    if (!token) {
+    if (!authenticated) {
       return NextResponse.redirect(
         new URL('/login?redirect=/admin', request.url)
       );
     }
 
-    if (
-      token.role !== 'ADMIN' &&
-      token.role !== 'SUPER_ADMIN' &&
-      token.role !== 'MANAGER'
-    ) {
-      return NextResponse.redirect(
-        new URL('/account', request.url)
-      );
+    if (!canAccessAdmin(authenticated.role)) {
+      return NextResponse.redirect(new URL('/account', request.url));
     }
   }
 
   // Customer protection
-  if (customerPaths.some((path) =>
-    pathname.startsWith(path)
-  )) {
-    if (!token) {
+  if (customerPaths.some((path) => pathname.startsWith(path))) {
+    if (!authenticated) {
       return NextResponse.redirect(
         new URL(`/login?redirect=${pathname}`, request.url)
       );
     }
-  }
-
-  // Logged user redirect
-  if (
-    ['/login', '/register'].includes(pathname) &&
-    token
-  ) {
-    const redirectPath =
-      token.role === 'ADMIN' ||
-      token.role === 'SUPER_ADMIN' ||
-      token.role === 'MANAGER'
-        ? '/admin'
-        : '/account';
-
-    return NextResponse.redirect(
-      new URL(redirectPath, request.url)
-    );
   }
 
   return NextResponse.next();

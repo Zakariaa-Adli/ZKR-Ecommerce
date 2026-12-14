@@ -39,11 +39,9 @@ A modern full-stack e-commerce platform for browsing products, managing carts, a
 
 ### Demo Accounts
 
-| Role  | Email | Password |
-|------|------|----------|
-| Super Admin | admin@zkrstore.com | Admin123! |
-| Customer | customer@zkrstore.com | Customer123! |
-| Viewer (Employee) | viewer@zkrstore.com | Viewer123! |
+Demo credentials are not published. The local seed creates an admin only when
+`SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` are set. Optional demo customer and
+viewer accounts require `SEED_DEMO_USERS=true` and `SEED_DEMO_PASSWORD`.
 
 ---
 
@@ -414,11 +412,11 @@ npm run db:seed       # Seed demo data
 
 | Role  | Permissions |
 | ----- | ----------- |
-| **Customer** | Browse products, add to cart, checkout, view orders, manage wishlist, compare products |
-| **Employee** | View orders, basic product management |
-| **Manager** | Manage products, view analytics, manage orders |
-| **Admin** | Full product & order management, user management, analytics |
-| **Super Admin** | Complete system control, role management, all features |
+| **Customer** | Browse products, add to cart, checkout, view own orders, manage wishlist, compare products |
+| **Employee** | Read-only admin access to products and orders |
+| **Manager** | Manage products and orders, view customers |
+| **Admin** | Manage products, orders and customers |
+| **Super Admin** | All admin permissions, including future role management |
 
 ---
 

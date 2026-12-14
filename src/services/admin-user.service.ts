@@ -1,22 +1,11 @@
 'use server';
 
-import { auth } from '@/lib/auth';
 import prisma from '@/lib/prisma';
-import { ForbiddenError, UnauthorizedError, NotFoundError } from '@/lib/auth-errors';
-
-const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN', 'MANAGER'];
-
-async function requireAdmin() {
-  const session = await auth();
-  if (!session?.user) throw new UnauthorizedError();
-  if (!ADMIN_ROLES.includes((session.user as any).role)) {
-    throw new ForbiddenError('You do not have permission to view customers.');
-  }
-  return session.user;
-}
+import { NotFoundError } from '@/lib/auth-errors';
+import { requirePermission } from '@/lib/authz';
 
 export async function adminListCustomers(params: { search?: string; page?: number } = {}) {
-  await requireAdmin();
+  await requirePermission('customers:read');
 
   const { search, page = 1 } = params;
   const limit = 20;
@@ -68,7 +57,7 @@ export async function adminListCustomers(params: { search?: string; page?: numbe
 }
 
 export async function adminGetCustomer(id: string) {
-  await requireAdmin();
+  await requirePermission('customers:read');
 
   const user = await prisma.user.findFirst({
     where: { id, role: 'CUSTOMER', deletedAt: null },

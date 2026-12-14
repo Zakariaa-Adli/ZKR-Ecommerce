@@ -8,74 +8,128 @@ const prisma = new PrismaClient();
 async function main() {
   console.log('🌱 Seeding database...');
 
-  // Optional: CLEAN OLD DATA (IMPORTANT)
-  await prisma.productImage.deleteMany();
-  await prisma.product.deleteMany();
-  await prisma.category.deleteMany();
-  await prisma.brand.deleteMany();
-  await prisma.coupon.deleteMany();
-  await prisma.page.deleteMany();
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('Refusing to run the demo seed in production.');
+  }
 
-  // Admin
-  const adminPassword = await bcrypt.hash('Admin123!', 12);
+  // Catalog cleanup is destructive and off by default. A normal `prisma db
+  // seed` must never remove a real catalog; set SEED_RESET_CATALOG=true only
+  // for a throwaway local database.
+  if (process.env.SEED_RESET_CATALOG === 'true') {
+    if (!/(localhost|127\.0\.0\.1)/.test(process.env.DATABASE_URL || '')) {
+      throw new Error(
+        'Refusing SEED_RESET_CATALOG: DATABASE_URL is not a local database.'
+      );
+    }
 
-  const admin = await prisma.user.upsert({
-    where: { email: 'admin@zkrstore.com' },
-    update: {},
-    create: {
-      email: 'admin@zkrstore.com',
-      name: 'Admin User',
-      firstName: 'Admin',
-      lastName: 'User',
-      password: adminPassword,
-      role: 'SUPER_ADMIN',
-      emailVerified: new Date(),
-    },
-  });
+    await prisma.productImage.deleteMany();
+    await prisma.product.deleteMany();
+    await prisma.category.deleteMany();
+    await prisma.brand.deleteMany();
+    await prisma.coupon.deleteMany();
+    await prisma.page.deleteMany();
 
-  console.log('✅ Admin user created:', admin.email);
+    console.log('⚠️  SEED_RESET_CATALOG=true — existing catalog removed.');
+  } else {
+    console.log(
+      'ℹ️  Existing catalog preserved. Set SEED_RESET_CATALOG=true to clear products, categories, brands, coupons and pages on a local database.'
+    );
+  }
 
-  // Demo Customer account
-  const customerPassword = await bcrypt.hash('Customer123!', 12);
+  // Privileged account — only created when explicitly configured. There is
+  // no published or predictable admin password in this repository.
+  const adminEmail = process.env.SEED_ADMIN_EMAIL?.trim().toLowerCase();
+  const adminPassword = process.env.SEED_ADMIN_PASSWORD;
 
-  const customer = await prisma.user.upsert({
-    where: { email: 'customer@zkrstore.com' },
-    update: {},
-    create: {
-      email: 'customer@zkrstore.com',
-      name: 'Demo Customer',
-      firstName: 'Demo',
-      lastName: 'Customer',
-      password: customerPassword,
-      role: 'CUSTOMER',
-      emailVerified: new Date(),
-    },
-  });
+  if (adminEmail && adminPassword) {
+    const existing = await prisma.user.findUnique({
+      where: { email: adminEmail },
+    });
 
-  console.log('✅ Customer demo user created:', customer.email);
+    if (existing) {
+      // Never promote an existing account implicitly. A seed run must not be
+      // able to turn a customer into a SUPER_ADMIN.
+      if (existing.role !== 'SUPER_ADMIN' && existing.role !== 'ADMIN') {
+        console.warn(
+          '⚠️  An account with SEED_ADMIN_EMAIL exists with a non-admin role. Refusing to promote it. Use a different email or change the role explicitly.'
+        );
+      } else if (process.env.SEED_ADMIN_ROTATE_PASSWORD === 'true') {
+        const adminPasswordHash = await bcrypt.hash(adminPassword, 12);
+        await prisma.user.update({
+          where: { id: existing.id },
+          data: { password: adminPasswordHash, emailVerified: new Date() },
+        });
+        console.log('✅ Existing admin password rotated.');
+      } else {
+        console.log(
+          '✅ Existing admin kept unchanged. Set SEED_ADMIN_ROTATE_PASSWORD=true to rotate its password.'
+        );
+      }
+    } else {
+      const adminPasswordHash = await bcrypt.hash(adminPassword, 12);
 
-  // Demo Viewer account — NOTE: the schema's UserRole enum has no VIEWER
-  // value (CUSTOMER, EMPLOYEE, MANAGER, ADMIN, SUPER_ADMIN only). Adding a
-  // real VIEWER role requires a schema migration. As a stand-in, this
-  // account uses EMPLOYEE and the app layer should treat EMPLOYEE as
-  // read-only until a proper migration adds a dedicated role.
-  const viewerPassword = await bcrypt.hash('Viewer123!', 12);
+      await prisma.user.create({
+        data: {
+          email: adminEmail,
+          name: 'Admin User',
+          firstName: 'Admin',
+          lastName: 'User',
+          password: adminPasswordHash,
+          role: 'SUPER_ADMIN',
+          emailVerified: new Date(),
+        },
+      });
 
-  const viewer = await prisma.user.upsert({
-    where: { email: 'viewer@zkrstore.com' },
-    update: {},
-    create: {
-      email: 'viewer@zkrstore.com',
-      name: 'Demo Viewer',
-      firstName: 'Demo',
-      lastName: 'Viewer',
-      password: viewerPassword,
-      role: 'EMPLOYEE',
-      emailVerified: new Date(),
-    },
-  });
+      console.log('✅ Admin user created.');
+    }
+  } else {
+    console.warn(
+      '⚠️  Skipping admin seed. Set SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD to create one.'
+    );
+  }
 
-  console.log('✅ Viewer demo user created (role: EMPLOYEE, read-only enforced in UI):', viewer.email);
+  // Optional demo accounts — off by default, and never with a published
+  // password. EMPLOYEE is read-only in the admin area.
+  const demoUsersEnabled = process.env.SEED_DEMO_USERS === 'true';
+  const demoPassword = process.env.SEED_DEMO_PASSWORD;
+
+  if (demoUsersEnabled && demoPassword) {
+    const demoPasswordHash = await bcrypt.hash(demoPassword, 12);
+
+    await prisma.user.upsert({
+      where: { email: 'customer@zkrstore.com' },
+      update: { password: demoPasswordHash, emailVerified: new Date() },
+      create: {
+        email: 'customer@zkrstore.com',
+        name: 'Demo Customer',
+        firstName: 'Demo',
+        lastName: 'Customer',
+        password: demoPasswordHash,
+        role: 'CUSTOMER',
+        emailVerified: new Date(),
+      },
+    });
+
+    await prisma.user.upsert({
+      where: { email: 'viewer@zkrstore.com' },
+      update: { password: demoPasswordHash, emailVerified: new Date() },
+      create: {
+        email: 'viewer@zkrstore.com',
+        name: 'Demo Viewer',
+        firstName: 'Demo',
+        lastName: 'Viewer',
+        password: demoPasswordHash,
+        role: 'EMPLOYEE',
+        emailVerified: new Date(),
+      },
+    });
+
+    console.log('✅ Demo customer and viewer accounts ready.');
+  } else {
+    console.warn(
+      '⚠️  Skipping demo customer/viewer seed. Set SEED_DEMO_USERS=true and SEED_DEMO_PASSWORD to create them.'
+    );
+  }
 
   // Categories — the original 5 plus every category used by the shared
   // demo product catalog (src/lib/demo-products.ts), so seeded real
@@ -292,9 +346,11 @@ async function main() {
     console.log('🟢 Created product:', created.name);
   }
 
-  // Coupon
-  await prisma.coupon.create({
-    data: {
+  // Coupon — idempotent, so re-running the seed does not fail or reset usage.
+  const coupon = await prisma.coupon.upsert({
+    where: { code: 'WELCOME10' },
+    update: {},
+    create: {
       code: 'WELCOME10',
       description: '10% off your first order',
       type: 'percentage',
@@ -308,33 +364,39 @@ async function main() {
     },
   });
 
-  console.log('✅ Coupon created: WELCOME10');
+  console.log('✅ Coupon ready:', coupon.code);
 
-  // Pages
-  await prisma.page.createMany({
-    data: [
-      {
-        title: 'About Us',
-        slug: 'about',
-        content: 'Welcome to ZKR Store.',
-        isPublished: true,
-      },
-      {
-        title: 'Privacy Policy',
-        slug: 'privacy',
-        content: 'Your privacy is important.',
-        isPublished: true,
-      },
-      {
-        title: 'Terms & Conditions',
-        slug: 'terms',
-        content: 'By using this site you agree...',
-        isPublished: true,
-      },
-    ],
-  });
+  // Pages — upsert by slug, never overwrite edited content.
+  const pages = [
+    {
+      title: 'About Us',
+      slug: 'about',
+      content: 'Welcome to ZKR Store.',
+      isPublished: true,
+    },
+    {
+      title: 'Privacy Policy',
+      slug: 'privacy',
+      content: 'Your privacy is important.',
+      isPublished: true,
+    },
+    {
+      title: 'Terms & Conditions',
+      slug: 'terms',
+      content: 'By using this site you agree...',
+      isPublished: true,
+    },
+  ];
 
-  console.log('✅ Pages created');
+  for (const page of pages) {
+    await prisma.page.upsert({
+      where: { slug: page.slug },
+      update: {},
+      create: page,
+    });
+  }
+
+  console.log('✅ Pages ready');
   console.log('🎉 Seeding complete!');
 }
 

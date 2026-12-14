@@ -5,6 +5,20 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import prisma from '@/lib/prisma';
 import { UnauthorizedError } from '@/lib/auth-errors';
+import {
+  removeOwnedCartItem,
+  updateOwnedCartItem,
+  type CartItemStore,
+} from '@/lib/cart-ownership';
+
+/**
+ * Server-side cart service.
+ *
+ * It is currently NOT wired to the storefront (the live cart is the Zustand
+ * store). It is kept for a future server cart. Every mutation below is scoped
+ * to the authenticated user's cart, so a client-provided item id can never
+ * modify another user's item.
+ */
 
 export async function getCart() {
   try {
@@ -116,14 +130,14 @@ export async function updateCartItem(itemId: string, quantity: number) {
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) throw new UnauthorizedError();
 
-    if (quantity <= 0) {
-      await prisma.cartItem.delete({ where: { id: itemId } });
-    } else {
-      await prisma.cartItem.update({
-        where: { id: itemId },
-        data: { quantity },
-      });
-    }
+    const result = await updateOwnedCartItem(
+      prisma as unknown as CartItemStore,
+      session.user.id,
+      itemId,
+      quantity
+    );
+
+    if (!result.success) return result;
 
     revalidatePath('/cart');
     revalidatePath('/checkout');
@@ -139,7 +153,13 @@ export async function removeCartItem(itemId: string) {
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) throw new UnauthorizedError();
 
-    await prisma.cartItem.delete({ where: { id: itemId } });
+    const result = await removeOwnedCartItem(
+      prisma as unknown as CartItemStore,
+      session.user.id,
+      itemId
+    );
+
+    if (!result.success) return result;
 
     revalidatePath('/cart');
     revalidatePath('/checkout');

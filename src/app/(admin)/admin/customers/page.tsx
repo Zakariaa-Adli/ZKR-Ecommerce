@@ -1,7 +1,10 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { Users, Search, ChevronRight } from 'lucide-react';
 
 import { adminListCustomers } from '@/services/admin-user.service';
+import { getAuthenticatedUser } from '@/lib/authz';
+import { hasPermission } from '@/lib/permissions';
 import { formatPrice } from '@/lib/utils';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -16,6 +19,12 @@ export default async function AdminCustomersPage({
 }: {
   searchParams: { q?: string; page?: string };
 }) {
+  const user = await getAuthenticatedUser();
+
+  if (!user || !hasPermission(user.role, 'customers:read')) {
+    redirect('/admin');
+  }
+
   const page = Number(searchParams.page) || 1;
   const { customers, total, pages } = await adminListCustomers({ search: searchParams.q, page });
 

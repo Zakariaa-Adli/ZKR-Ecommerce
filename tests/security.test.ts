@@ -1,0 +1,401 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  getLoginRejectionReason,
+  getSessionIdentity,
+  normalizeEmail,
+} from '../src/lib/auth-policy';
+import {
+  canAccessAdmin,
+  hasPermission,
+  normalizeRole,
+} from '../src/lib/permissions';
+import {
+  ownedCartItemWhere,
+  removeOwnedCartItem,
+  updateOwnedCartItem,
+  type CartItemStore,
+} from '../src/lib/cart-ownership';
+import {
+  ForbiddenError,
+  NotFoundError,
+  UnauthorizedError,
+} from '../src/lib/auth-errors';
+import {
+  passwordSchema,
+  registerSchema,
+  updateProfileSchema,
+} from '../src/lib/validations';
+import {
+  createPurposeToken,
+  isPurposeToken,
+} from '../src/lib/token-purpose';
+import {
+  consumeRateLimit,
+  createRateLimitStore,
+  pruneRateLimitStore,
+} from '../src/lib/rate-limit-core';
+import { getClientIp } from '../src/lib/request-ip';
+
+const activeVerified = {
+  password: 'hashed-password',
+  emailVerified: new Date(),
+  status: 'active',
+  deletedAt: null,
+};
+
+function createCartStore(owners: Record<string, string>) {
+  const calls: Array<{ operation: string; args: any }> = [];
+
+  const store: CartItemStore = {
+    async updateMany(args) {
+      calls.push({ operation: 'update', args });
+      const owner = owners[String(args.where.id)];
+      const userId = (args.where.cart as { userId: string }).userId;
+      return { count: owner === userId ? 1 : 0 };
+    },
+    async deleteMany(args) {
+      calls.push({ operation: 'delete', args });
+      const owner = owners[String(args.where.id)];
+      const userId = (args.where.cart as { userId: string }).userId;
+      return { count: owner === userId ? 1 : 0 };
+    },
+  };
+
+  return { store, calls };
+}
+
+// ---------------------------------------------------------------------------
+// Login policy
+// ---------------------------------------------------------------------------
+
+test('normalizes email consistently', () => {
+  assert.equal(normalizeEmail('  User@Example.COM '), 'user@example.com');
+});
+
+test('rejects an unknown account', () => {
+  assert.equal(getLoginRejectionReason(null), 'not_found');
+});
+
+test('rejects an account without a password', () => {
+  assert.equal(
+    getLoginRejectionReason({ ...activeVerified, password: null }),
+    'no_password'
+  );
+});
+
+test('rejects an unverified credentials account', () => {
+  assert.equal(
+    getLoginRejectionReason({ ...activeVerified, emailVerified: null }),
+    'unverified'
+  );
+});
+
+test('rejects a suspended account', () => {
+  assert.equal(
+    getLoginRejectionReason({ ...activeVerified, status: 'suspended' }),
+    'suspended'
+  );
+});
+
+test('rejects a soft-deleted account', () => {
+  assert.equal(
+    getLoginRejectionReason({ ...activeVerified, deletedAt: new Date() }),
+    'deleted'
+  );
+});
+
+test('accepts an active, verified account', () => {
+  assert.equal(getLoginRejectionReason(activeVerified), null);
+});
+
+// ---------------------------------------------------------------------------
+// Session identity and role changes
+// ---------------------------------------------------------------------------
+
+test('reflects a role change from the database record', () => {
+  const before = getSessionIdentity({
+    role: 'CUSTOMER',
+    status: 'active',
+    deletedAt: null,
+  });
+  const after = getSessionIdentity({
+    role: 'ADMIN',
+    status: 'active',
+    deletedAt: null,
+  });
+
+  assert.equal(before.role, 'CUSTOMER');
+  assert.equal(before.invalid, false);
+  assert.equal(after.role, 'ADMIN');
+  assert.equal(after.invalid, false);
+});
+
+test('invalidates a suspended session', () => {
+  const identity = getSessionIdentity({
+    role: 'ADMIN',
+    status: 'suspended',
+    deletedAt: null,
+  });
+
+  assert.equal(identity.invalid, true);
+  assert.equal(identity.role, 'CUSTOMER');
+});
+
+test('invalidates a deleted session', () => {
+  const identity = getSessionIdentity({
+    role: 'MANAGER',
+    status: 'active',
+    deletedAt: new Date(),
+  });
+
+  assert.equal(identity.invalid, true);
+});
+
+test('invalidates a missing user', () => {
+  assert.equal(getSessionIdentity(null).invalid, true);
+});
+
+test('treats a missing status as active', () => {
+  const identity = getSessionIdentity({
+    role: 'EMPLOYEE',
+    status: null,
+    deletedAt: null,
+  });
+
+  assert.equal(identity.invalid, false);
+  assert.equal(identity.role, 'EMPLOYEE');
+});
+
+test('downgrades an unknown role to CUSTOMER', () => {
+  assert.equal(normalizeRole('VIEWER'), 'CUSTOMER');
+  assert.equal(normalizeRole(undefined), 'CUSTOMER');
+});
+
+// ---------------------------------------------------------------------------
+// Permission matrix
+// ---------------------------------------------------------------------------
+
+test('customers cannot access the admin area', () => {
+  assert.equal(canAccessAdmin('CUSTOMER'), false);
+});
+
+test('employees get read-only admin access', () => {
+  assert.equal(canAccessAdmin('EMPLOYEE'), true);
+  assert.equal(hasPermission('EMPLOYEE', 'catalog:read'), true);
+  assert.equal(hasPermission('EMPLOYEE', 'orders:read'), true);
+  assert.equal(hasPermission('EMPLOYEE', 'catalog:write'), false);
+  assert.equal(hasPermission('EMPLOYEE', 'orders:write'), false);
+  assert.equal(hasPermission('EMPLOYEE', 'customers:read'), false);
+});
+
+test('managers can manage catalog and orders but not users', () => {
+  assert.equal(hasPermission('MANAGER', 'catalog:write'), true);
+  assert.equal(hasPermission('MANAGER', 'orders:write'), true);
+  assert.equal(hasPermission('MANAGER', 'customers:read'), true);
+  assert.equal(hasPermission('MANAGER', 'users:manage'), false);
+  assert.equal(hasPermission('MANAGER', 'roles:manage'), false);
+});
+
+test('admins can manage users but not roles', () => {
+  assert.equal(hasPermission('ADMIN', 'users:manage'), true);
+  assert.equal(hasPermission('ADMIN', 'roles:manage'), false);
+});
+
+test('only super admins can manage roles', () => {
+  assert.equal(hasPermission('SUPER_ADMIN', 'roles:manage'), true);
+  assert.equal(canAccessAdmin('SUPER_ADMIN'), true);
+});
+
+// ---------------------------------------------------------------------------
+// Role escalation through profile/registration input
+// ---------------------------------------------------------------------------
+
+test('registration input cannot set a role', () => {
+  const parsed = registerSchema.parse({
+    firstName: 'Ada',
+    lastName: 'Lovelace',
+    email: 'ada@example.com',
+    password: 'Strong1!',
+    confirmPassword: 'Strong1!',
+    role: 'SUPER_ADMIN',
+  } as any);
+
+  assert.equal((parsed as any).role, undefined);
+});
+
+test('profile input cannot set a role', () => {
+  const parsed = updateProfileSchema.parse({
+    firstName: 'Ada',
+    lastName: 'Lovelace',
+    phone: '',
+    role: 'SUPER_ADMIN',
+  } as any);
+
+  assert.equal((parsed as any).role, undefined);
+});
+
+// ---------------------------------------------------------------------------
+// Cart ownership
+// ---------------------------------------------------------------------------
+
+test('scopes cart mutations to the authenticated user cart', () => {
+  const where = ownedCartItemWhere('user-a', 'item-1');
+
+  assert.deepEqual(where, {
+    id: 'item-1',
+    cart: { userId: 'user-a' },
+  });
+});
+
+test('user A can update their own cart item', async () => {
+  const { store } = createCartStore({ 'item-a': 'user-a' });
+
+  const result = await updateOwnedCartItem(store, 'user-a', 'item-a', 2);
+
+  assert.deepEqual(result, { success: true });
+});
+
+test('user B cannot update user A cart item', async () => {
+  const { store } = createCartStore({ 'item-a': 'user-a' });
+
+  const result = await updateOwnedCartItem(store, 'user-b', 'item-a', 2);
+
+  assert.deepEqual(result, {
+    success: false,
+    error: 'Cart item not found',
+  });
+});
+
+test('user B cannot remove user A cart item', async () => {
+  const { store } = createCartStore({ 'item-a': 'user-a' });
+
+  const result = await removeOwnedCartItem(store, 'user-b', 'item-a');
+
+  assert.deepEqual(result, {
+    success: false,
+    error: 'Cart item not found',
+  });
+});
+
+test('quantity zero removes only an owned item', async () => {
+  const { store, calls } = createCartStore({ 'item-a': 'user-a' });
+
+  const result = await updateOwnedCartItem(store, 'user-a', 'item-a', 0);
+
+  assert.deepEqual(result, { success: true });
+  assert.equal(calls[0].operation, 'delete');
+});
+
+// ---------------------------------------------------------------------------
+// Error responses
+// ---------------------------------------------------------------------------
+
+test('authorization errors expose the correct status codes', () => {
+  assert.equal(new UnauthorizedError().statusCode, 401);
+  assert.equal(new ForbiddenError().statusCode, 403);
+  assert.equal(new NotFoundError().statusCode, 404);
+});
+
+// ---------------------------------------------------------------------------
+// Token purpose separation
+// ---------------------------------------------------------------------------
+
+test('tags a token with the action it was issued for', () => {
+  assert.equal(createPurposeToken('reset', 'abc123'), 'reset-abc123');
+  assert.equal(createPurposeToken('verify', 'abc123'), 'verify-abc123');
+});
+
+test('does not accept a verification token as a reset token', () => {
+  const token = createPurposeToken('verify', 'abc123');
+
+  assert.equal(isPurposeToken(token, 'verify'), true);
+  assert.equal(isPurposeToken(token, 'reset'), false);
+});
+
+test('does not accept a reset token as a verification token', () => {
+  const token = createPurposeToken('reset', 'abc123');
+
+  assert.equal(isPurposeToken(token, 'reset'), true);
+  assert.equal(isPurposeToken(token, 'verify'), false);
+});
+
+test('rejects empty, bare-prefix and non-string tokens', () => {
+  assert.equal(isPurposeToken('', 'reset'), false);
+  assert.equal(isPurposeToken('reset-', 'reset'), false);
+  assert.equal(isPurposeToken(undefined, 'reset'), false);
+  assert.equal(isPurposeToken(42, 'reset'), false);
+});
+
+// ---------------------------------------------------------------------------
+// Password policy
+// ---------------------------------------------------------------------------
+
+test('rejects a weak password on reset', () => {
+  assert.equal(passwordSchema.safeParse('password').success, false);
+  assert.equal(passwordSchema.safeParse('Strong1!').success, true);
+});
+
+// ---------------------------------------------------------------------------
+// Rate limiting
+// ---------------------------------------------------------------------------
+
+test('allows requests up to the limit and blocks the next one', () => {
+  const store = createRateLimitStore();
+  const now = 1_000_000;
+
+  for (let i = 0; i < 3; i++) {
+    assert.equal(consumeRateLimit(store, 'login:ip:1.2.3.4', 3, 60_000, now).success, true);
+  }
+
+  const blocked = consumeRateLimit(store, 'login:ip:1.2.3.4', 3, 60_000, now);
+
+  assert.equal(blocked.success, false);
+  assert.equal(blocked.remaining, 0);
+  assert.ok(blocked.retryAfterSeconds > 0);
+});
+
+test('starts a new window after the window expires', () => {
+  const store = createRateLimitStore();
+  const now = 1_000_000;
+
+  assert.equal(consumeRateLimit(store, 'k', 1, 60_000, now).success, true);
+  assert.equal(consumeRateLimit(store, 'k', 1, 60_000, now + 1).success, false);
+  assert.equal(consumeRateLimit(store, 'k', 1, 60_000, now + 60_001).success, true);
+});
+
+test('keeps separate counters per key', () => {
+  const store = createRateLimitStore();
+  const now = 1_000_000;
+
+  consumeRateLimit(store, 'email:a', 1, 60_000, now);
+
+  assert.equal(consumeRateLimit(store, 'email:b', 1, 60_000, now).success, true);
+});
+
+test('prunes expired windows', () => {
+  const store = createRateLimitStore();
+
+  consumeRateLimit(store, 'old', 5, 1000, 1000);
+  pruneRateLimitStore(store, 5000);
+
+  assert.equal(store.size, 0);
+});
+
+test('reads the client IP from forwarded headers', () => {
+  assert.equal(getClientIp({ 'x-forwarded-for': '1.2.3.4, 5.6.7.8' }), '1.2.3.4');
+  assert.equal(getClientIp({ 'x-real-ip': '9.9.9.9' }), '9.9.9.9');
+  assert.equal(getClientIp({}), 'unknown');
+  assert.equal(getClientIp(null), 'unknown');
+});
+
+// ---------------------------------------------------------------------------
+// Analytics boundary
+// ---------------------------------------------------------------------------
+
+test('employees cannot read revenue analytics', () => {
+  assert.equal(hasPermission('EMPLOYEE', 'analytics:read'), false);
+  assert.equal(hasPermission('MANAGER', 'analytics:read'), true);
+  assert.equal(hasPermission('CUSTOMER', 'analytics:read'), false);
+});

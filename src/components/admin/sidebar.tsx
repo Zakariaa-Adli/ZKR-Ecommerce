@@ -8,7 +8,6 @@ import {
   Package,
   ShoppingCart,
   Users,
-  Tag,
   Percent,
   Star,
   BarChart3,
@@ -23,61 +22,79 @@ import {
   Boxes,
   X,
 } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { hasPermission, type Permission } from '@/lib/permissions';
 import { useAdminUIStore } from '@/stores/admin-ui.store';
 
-const menuItems = [
+type MenuItem = {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  permission: Permission;
+};
+
+const menuItems: Array<{ title: string; items: MenuItem[] }> = [
   {
     title: 'Overview',
     items: [
-      { href: '/admin', label: 'Dashboard', icon: LayoutDashboard },
-      { href: '/admin/analytics', label: 'Analytics', icon: BarChart3 },
+      { href: '/admin', label: 'Dashboard', icon: LayoutDashboard, permission: 'analytics:read' },
+      { href: '/admin/analytics', label: 'Analytics', icon: BarChart3, permission: 'analytics:read' },
     ],
   },
   {
     title: 'Catalog',
     items: [
-      { href: '/admin/products', label: 'Products', icon: Package },
-      { href: '/admin/categories', label: 'Categories', icon: Layers },
-      { href: '/admin/brands', label: 'Brands', icon: Boxes },
-      { href: '/admin/inventory', label: 'Inventory', icon: Database },
-      { href: '/admin/media', label: 'Media', icon: ImageIcon },
+      { href: '/admin/products', label: 'Products', icon: Package, permission: 'catalog:read' },
+      { href: '/admin/categories', label: 'Categories', icon: Layers, permission: 'catalog:read' },
+      { href: '/admin/brands', label: 'Brands', icon: Boxes, permission: 'catalog:read' },
+      { href: '/admin/inventory', label: 'Inventory', icon: Database, permission: 'catalog:read' },
+      { href: '/admin/media', label: 'Media', icon: ImageIcon, permission: 'catalog:read' },
     ],
   },
   {
     title: 'Sales',
     items: [
-      { href: '/admin/orders', label: 'Orders', icon: ShoppingCart },
-      { href: '/admin/customers', label: 'Customers', icon: Users },
-      { href: '/admin/coupons', label: 'Coupons', icon: Percent },
-      { href: '/admin/reviews', label: 'Reviews', icon: Star },
+      { href: '/admin/orders', label: 'Orders', icon: ShoppingCart, permission: 'orders:read' },
+      { href: '/admin/customers', label: 'Customers', icon: Users, permission: 'customers:read' },
+      { href: '/admin/coupons', label: 'Coupons', icon: Percent, permission: 'catalog:write' },
+      { href: '/admin/reviews', label: 'Reviews', icon: Star, permission: 'catalog:write' },
     ],
   },
   {
     title: 'Content',
     items: [
-      { href: '/admin/pages', label: 'Pages', icon: FileText },
-      { href: '/admin/blog', label: 'Blog', icon: FileText },
-      { href: '/admin/newsletter', label: 'Newsletter', icon: Mail },
-      { href: '/admin/messages', label: 'Messages', icon: Mail },
+      { href: '/admin/pages', label: 'Pages', icon: FileText, permission: 'users:manage' },
+      { href: '/admin/blog', label: 'Blog', icon: FileText, permission: 'users:manage' },
+      { href: '/admin/newsletter', label: 'Newsletter', icon: Mail, permission: 'users:manage' },
+      { href: '/admin/messages', label: 'Messages', icon: Mail, permission: 'users:manage' },
     ],
   },
   {
     title: 'System',
     items: [
-      { href: '/admin/employees', label: 'Employees', icon: Users },
-      { href: '/admin/roles', label: 'Roles', icon: Shield },
-      { href: '/admin/settings', label: 'Settings', icon: Settings },
-      { href: '/admin/logs', label: 'Logs', icon: FileText },
-      { href: '/admin/notifications', label: 'Notifications', icon: Bell },
+      { href: '/admin/employees', label: 'Employees', icon: Users, permission: 'users:manage' },
+      { href: '/admin/roles', label: 'Roles', icon: Shield, permission: 'roles:manage' },
+      { href: '/admin/settings', label: 'Settings', icon: Settings, permission: 'users:manage' },
+      { href: '/admin/logs', label: 'Logs', icon: FileText, permission: 'users:manage' },
+      { href: '/admin/notifications', label: 'Notifications', icon: Bell, permission: 'users:manage' },
     ],
   },
 ];
 
-export function AdminSidebar() {
+export function AdminSidebar({ role }: { role: string }) {
   const pathname = usePathname();
   const sidebarOpen = useAdminUIStore((s) => s.sidebarOpen);
   const closeSidebar = useAdminUIStore((s) => s.closeSidebar);
+
+  const visibleSections = menuItems
+    .map((section) => ({
+      ...section,
+      items: section.items.filter((item) =>
+        hasPermission(role, item.permission)
+      ),
+    }))
+    .filter((section) => section.items.length > 0);
 
   useEffect(() => {
     if (!sidebarOpen) return;
@@ -130,7 +147,7 @@ export function AdminSidebar() {
 
           {/* Navigation */}
           <nav className="flex-1 overflow-y-auto p-3 space-y-6">
-            {menuItems.map((section) => (
+            {visibleSections.map((section) => (
               <div key={section.title}>
                 <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider px-3 mb-2">
                   {section.title}

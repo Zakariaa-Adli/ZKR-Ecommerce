@@ -4,6 +4,10 @@ const redisUrl = process.env.REDIS_URL;
 
 let redis: Redis | null = null;
 
+export function isRedisConfigured(): boolean {
+  return redis !== null;
+}
+
 if (redisUrl) {
   redis = new Redis(redisUrl, {
     maxRetriesPerRequest: 0,
