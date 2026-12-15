@@ -83,6 +83,13 @@ npm run build       # 47 routes
 npm run dev
 ```
 
+## Verified over HTTP
+
+Credentials login through NextAuth was tested on a production server against
+the real database: valid credentials create a session, while a wrong password,
+an unverified account and a suspended account all fail with
+`CredentialsSignin` and no session.
+
 ## Blockers
 
 - `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `RESEND_API_KEY`,

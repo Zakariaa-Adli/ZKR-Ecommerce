@@ -27,7 +27,8 @@ credentials exist.
 | 5 | `9387bdd` | Live store figures instead of invented trust signals |
 | 6 | `ab926d4` | Documentation and commit-attribution cleanup |
 | 7 | `3ef3e50` | Neon connection, migration reconciliation, real database verification |
-| 8 | this commit | Storefront route fixes, Prisma cold-start retry, auth integration tests |
+| 8 | `abad491` | Storefront route fixes, Prisma cold-start retry, auth integration tests |
+| 9 | this commit | Real HTTP login verification |
 
 ### 7. Neon connection and real database
 
@@ -67,6 +68,20 @@ Details: `ZKR_NEON_CONNECTION_REPORT.md`.
 - Added `npm run test:auth` with four real-database tests: verification gate,
   suspended and deleted accounts, password reset revocation, password policy.
 
+### 9. HTTP login verification
+
+Against a production server and the real database, with a temporary verified
+user that was deleted afterwards:
+
+| Case | Result |
+| ---- | ------ |
+| Correct credentials | Session cookie created; `/api/auth/session` returns the user and role `CUSTOMER` |
+| Wrong password | `CredentialsSignin`; session stays empty |
+| Unverified account | `CredentialsSignin`; no session |
+| Suspended account | `CredentialsSignin`; no session |
+
+Test user removed; no `@example.invalid` rows remain.
+
 ---
 
 ## Validation (last run)
@@ -83,6 +98,7 @@ Details: `ZKR_NEON_CONNECTION_REPORT.md`.
 | `prisma migrate diff` | Empty |
 | Production route check (`/`, `/products`, search, category, sort, product detail, `/about`, `/categories`, `/sitemap.xml`) | All HTTP 200 |
 | Unknown product slug `/products/does-not-exist` | HTTP 404 |
+| HTTP credentials login (valid, wrong password, unverified, suspended) | Verified against a production server |
 | Browser interaction | Not performed |
 | Stripe / Resend / OAuth | Not tested, no credentials |
 

@@ -106,6 +106,7 @@ committed with this milestone.
 | TypeScript (`npx tsc --noEmit`) | Passed |
 | Production build (`npm run build`) | Passed — 47 routes |
 | Production route check | Passed — home, listing, search, category, sort, product detail, about, categories, sitemap all 200; unknown product slug 404 |
+| HTTP credentials login | Passed — valid login creates a session; wrong password, unverified and suspended accounts rejected |
 | Stripe / Resend / OAuth | Blocked — no credentials |
 
 ## 6. Remaining risks
@@ -129,9 +130,8 @@ optional OAuth credentials.
 
 ## 7. Next actions
 
-1. Exercise the remaining auth flows over HTTP: register, verify, login,
-   logout, forgot/reset server actions. The database rules are already tested
-   by `npm run test:auth`.
+1. Exercise the remaining auth flows over HTTP: register, verify, logout,
+   forgot/reset server actions. Login and the database rules are verified.
 2. Run Stripe test-mode checkout and webhooks once keys exist. Decide the
    stock-release policy for a missing webhook.
 3. Review the storefront: search, filter, sort, cart, checkout, account,
