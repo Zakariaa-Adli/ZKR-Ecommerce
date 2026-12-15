@@ -154,6 +154,10 @@ export const authOptions: NextAuthOptions = {
         token.role = normalizeRole((user as any).role);
         token.twoFactorEnabled = (user as any).twoFactorEnabled ?? false;
         token.roleCheckedAt = 0;
+        // NextAuth re-encodes the JWT on every session read and `iat` is
+        // rewritten each time. Keep the original sign-in time in a separate
+        // claim so a password change can still revoke this session.
+        token.sessionIssuedAt = Math.floor(Date.now() / 1000);
       }
 
       const now = Date.now();
@@ -177,10 +181,17 @@ export const authOptions: NextAuthOptions = {
         const identity = getSessionIdentity(dbUser);
 
         token.role = identity.role;
+        const issuedAt =
+          typeof token.sessionIssuedAt === 'number'
+            ? token.sessionIssuedAt
+            : typeof token.iat === 'number'
+              ? token.iat
+              : null;
+
         token.invalid =
           identity.invalid ||
           isSessionRevokedByPasswordChange(
-            typeof token.iat === 'number' ? token.iat : null,
+            issuedAt,
             dbUser?.passwordChangedAt
           );
         token.roleCheckedAt = now;

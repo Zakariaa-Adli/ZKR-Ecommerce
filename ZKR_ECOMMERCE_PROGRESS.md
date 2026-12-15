@@ -1,6 +1,6 @@
 # ZKR Ecommerce — Progress
 
-**Updated:** 2026-12-14
+**Updated:** 2026-12-15
 **Branch:** `master`
 **Latest verified commit:** see `git log -1` (this file is committed with it)
 **Remote:** `origin/master`
@@ -28,7 +28,8 @@ credentials exist.
 | 6 | `ab926d4` | Documentation and commit-attribution cleanup |
 | 7 | `3ef3e50` | Neon connection, migration reconciliation, real database verification |
 | 8 | `abad491` | Storefront route fixes, Prisma cold-start retry, auth integration tests |
-| 9 | this commit | Real HTTP login verification |
+| 9 | `e0588af` | Real HTTP login verification |
+| 10 | this commit | Auth lifecycle verified over HTTP; session revocation fix |
 
 ### 7. Neon connection and real database
 
@@ -82,6 +83,28 @@ user that was deleted afterwards:
 
 Test user removed; no `@example.invalid` rows remain.
 
+### 10. Auth lifecycle HTTP verification
+
+`npm run test:auth:http` starts the production server and drives the real
+HTTP endpoints with a temporary `@example.invalid` account that is deleted
+afterwards. Passed scenarios:
+
+| Area | Scenarios and result |
+| ---- | -------------------- |
+| Registration | Invalid input and mismatched confirm rejected with `Invalid data`; valid registration created a hashed bcrypt password (not plaintext), an unverified account and one `verify-` token; duplicate email rejected with `Email already registered`; `emailSent: false` because Resend is not configured |
+| Email verification | Unverified account cannot log in; wrong-purpose (`reset-`) token rejected; unknown token rejected; expired token rejected without verifying; valid token set `emailVerified` and deleted the token; reused token rejected; login succeeded after verification |
+| Logout | NextAuth credentials login created a session; `/api/auth/session` returned the user with role `CUSTOMER`; NextAuth signout cleared the session and the session became unusable |
+| Password reset | Forgot-password server action and API route returned the same success for known and unknown emails (no enumeration); reset tokens replaced earlier reset tokens; wrong-purpose (`verify-`) token rejected on both paths; unknown, expired, weak-password and reused tokens rejected; valid token (action and API route) changed the hash, set `passwordChangedAt`, deleted reset tokens; old password rejected, new password accepted |
+| Session revocation | A session issued before the reset was rejected after the database refresh window |
+
+Defect found and fixed: NextAuth re-encodes the JWT on every session read and
+overwrites `iat`, so the old password-change check never fired over HTTP. The
+JWT now stores a stable `sessionIssuedAt` claim at sign-in and the revocation
+check uses it.
+
+No email was delivered: token generation, storage and the delivery boundary
+are verified, but `RESEND_API_KEY` is absent.
+
 ---
 
 ## Validation (last run)
@@ -91,6 +114,7 @@ Test user removed; no `@example.invalid` rows remain.
 | `npm test` | 56 passed, 0 failed |
 | `npm run test:db` | 2 passed, 0 failed (real Neon) |
 | `npm run test:auth` | 4 passed, 0 failed (real Neon) |
+| `npm run test:auth:http` | 1 passed, 0 failed (production server + real Neon) |
 | `npm run lint` | Passed |
 | `npx tsc --noEmit` | Passed |
 | `npm run build` | Passed, 47 routes |
@@ -99,6 +123,8 @@ Test user removed; no `@example.invalid` rows remain.
 | Production route check (`/`, `/products`, search, category, sort, product detail, `/about`, `/categories`, `/sitemap.xml`) | All HTTP 200 |
 | Unknown product slug `/products/does-not-exist` | HTTP 404 |
 | HTTP credentials login (valid, wrong password, unverified, suspended) | Verified against a production server |
+| HTTP auth lifecycle (register, verify, logout, forgot/reset, session revocation, cleanup) | Verified against a production server |
+| Database after HTTP test | Same as before: 3 users, 32 products, 13 categories, 3 pages, 0 orders, 0 tokens, 0 sessions, 0 `@example.invalid` users |
 | Browser interaction | Not performed |
 | Stripe / Resend / OAuth | Not tested, no credentials |
 
@@ -106,10 +132,7 @@ Test user removed; no `@example.invalid` rows remain.
 
 ## Remaining roadmap
 
-1. **Stage B** — remaining auth flows: real HTTP login/logout through NextAuth,
-   registration server action, forgot/reset server action, suspension. The
-   database-level auth rules are already covered by `npm run test:auth`. Email
-   delivery stays blocked without `RESEND_API_KEY`.
+1. **Stage B** — done: auth lifecycle verified over HTTP (register, verify, login, logout, forgot/reset, session revocation). Email delivery stays blocked without `RESEND_API_KEY`.
 2. **Stage C** — Stripe test-mode checkout and webhooks. Blocked without keys.
    Decide the stock-release policy for a missing webhook.
 3. **Stage D** — storefront review: search, filter, sort, cart, checkout,

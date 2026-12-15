@@ -40,8 +40,11 @@ reject a token used for the wrong purpose. Verification and reset tokens for
 the same address no longer delete each other.
 
 **Session revocation.** `User.passwordChangedAt` is written on password change
-and reset. `isSessionRevokedByPasswordChange` compares it with the JWT `iat`.
-A password change signs the current session out and invalidates older ones.
+and reset. `isSessionRevokedByPasswordChange` compares it with the
+`sessionIssuedAt` claim written at sign-in. Do not use JWT `iat`: NextAuth
+re-encodes the JWT on every session read and overwrites `iat` with the current
+time, so a check against `iat` never fires over HTTP. Revocation is evaluated
+during the at-most-60-second database refresh.
 
 **Rate limiting.** `checkAuthRateLimit` uses Redis when `REDIS_URL` is set and
 a bounded in-memory fixed window otherwise. It never fails open. Limits:
@@ -129,6 +132,14 @@ Tests use Node's built-in runner with `tsx`; no test framework is added.
 permissions, token purpose, password policy, rate-limit windows, environment
 validation, cart ownership and order/payment policy. Database tests live in
 `tests/db.integration.test.ts` and skip without `DATABASE_URL`.
+
+`tests/auth.http.test.ts` (`npm run test:auth:http`) starts the production
+server, discovers the built server action ids from `.next/server/chunks`, and
+tests registration, verification, logout, forgot/reset and session revocation
+over real HTTP. It creates only uniquely named `@example.invalid` rows and
+asserts the before/after database counts match. It needs `.next` from
+`npm run build`. Reset revocation waits for the 60-second refresh window, so
+the whole test takes about 90 seconds.
 
 A passing TypeScript check does not prove runtime behaviour. Every claim about
 unverified runtime behaviour must say it is unverified.

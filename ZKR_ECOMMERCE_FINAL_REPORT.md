@@ -1,6 +1,6 @@
 # ZKR Ecommerce — Final Engineering Report
 
-**Date:** 2026-12-14
+**Date:** 2026-12-15
 **Branch:** `master`
 
 ## 1. Overall status
@@ -23,10 +23,12 @@ unverified because no Stripe or Resend credentials exist.
 - Neon connection, migration reconciliation and real database verification.
 - Route fixes: genuine 404 for unknown products, safe sort fallback, Prisma
   cold-start retry, real-database auth integration tests.
+- Auth lifecycle verified over HTTP: registration, verification, logout,
+  forgot/reset, token purpose and session revocation, with a session
+  revocation defect fixed.
 
-**Remaining milestones:** authentication flows against the real database,
-Stripe test-mode checkout, storefront review, review submission, admin
-sections, design-system pass, browser tests.
+**Remaining milestones:** Stripe test-mode checkout, storefront review,
+review submission, admin sections, design-system pass, browser tests.
 
 **Production readiness:** Not ready. The database layer is verified. Payment,
 email and OAuth flows have never run.
@@ -49,7 +51,8 @@ database had recorded one old migration name from a gitignored era; that row
 was aligned to the repo baseline after measuring the drift.
 
 **Integration tests:** `npm run test:db` — 2 passed; `npm run test:auth` — 4
-passed, both against the real database.
+passed; `npm run test:auth:http` — 1 HTTP lifecycle test passed, all against
+the real database. HTTP test data is deleted and counts match before and after.
 
 **Data safety verification:** 3 users, 32 products, 13 categories, 3 pages and
 0 orders before and after the migration. No row was dropped or changed.
@@ -86,7 +89,8 @@ sections are honest placeholders.
 **Latest commit:** see `git log -1`; this report is committed with it.
 
 **Commits pushed:** `f188576`, `cc6cf52`, `15f14c3`, `e57a813`, `9387bdd`,
-`ab926d4`, plus the Neon connection milestone.
+`ab926d4`, `3ef3e50`, `abad491`, `e0588af`, plus the auth HTTP lifecycle
+milestone.
 
 **Remote verification:** `git ls-remote origin refs/heads/master` matches the
 local `HEAD` after each push.
@@ -101,6 +105,7 @@ committed with this milestone.
 | Unit tests (`npm test`) | Passed — 56 |
 | Integration tests (`npm run test:db`) | Passed — 2, real Neon |
 | Auth integration tests (`npm run test:auth`) | Passed — 4, real Neon |
+| Auth HTTP lifecycle (`npm run test:auth:http`) | Passed — 1 test, production server + real Neon |
 | Browser tests | Not tested — no browser suite exists |
 | Lint (`npm run lint`) | Passed |
 | TypeScript (`npx tsc --noEmit`) | Passed |
@@ -119,6 +124,10 @@ unexecuted, so a defect there is still possible.
 - Only one Neon branch exists, so local work uses production data.
 
 **Medium:**
+- Session revocation after a password reset is picked up at the next database
+  refresh, up to 60 seconds. JWT `iat` was being rewritten by NextAuth on every
+  session read; the fix uses a stable `sessionIssuedAt` claim. A test covers
+  the 60-second window.
 - Rate limits are per process without Redis.
 - Legacy email rows may still have uppercase addresses.
 - The direct Neon host is unreachable over IPv6 here; the first Prisma CLI
@@ -130,8 +139,8 @@ optional OAuth credentials.
 
 ## 7. Next actions
 
-1. Exercise the remaining auth flows over HTTP: register, verify, logout,
-   forgot/reset server actions. Login and the database rules are verified.
+1. Auth lifecycle is verified over HTTP. Configure Resend when a key exists to
+   verify real email delivery.
 2. Run Stripe test-mode checkout and webhooks once keys exist. Decide the
    stock-release policy for a missing webhook.
 3. Review the storefront: search, filter, sort, cart, checkout, account,

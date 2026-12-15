@@ -13,6 +13,7 @@
     "test": "node --import tsx --test tests/security.test.ts",
     "test:db": "node --import tsx --test tests/db.integration.test.ts",
     "test:auth": "node --import tsx --test tests/auth.integration.test.ts",
+    "test:auth:http": "node --import tsx --test tests/auth.http.test.ts",
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
     "db:migrate": "prisma migrate dev",

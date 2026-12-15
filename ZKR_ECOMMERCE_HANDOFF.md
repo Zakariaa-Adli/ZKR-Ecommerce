@@ -1,8 +1,8 @@
 # ZKR Ecommerce — Handoff
 
-**Last updated:** 2026-12-14
+**Last updated:** 2026-12-15
 **Branch:** `master` (tracking `origin/master`)
-**Working tree:** clean except the untracked `.agents/` folder (see below)
+**Working tree:** user logo changes (`public/logo.png` deletion and `public/ZKR-Monochrome White.jpg`) stay uncommitted; do not touch them
 
 ---
 
@@ -26,6 +26,10 @@
    Unknown sort values fall back to newest. Prisma retries transient
    pre-execution connection errors on cold starts. Four real-database auth
    tests run with `npm run test:auth`.
+8. **Auth lifecycle over HTTP.** `npm run test:auth:http` starts the production
+   server and verifies registration, email verification, logout, forgot/reset
+   password, token purpose, old/new password and session revocation over real
+   HTTP with a temporary account that is deleted afterwards.
 
 ## What is not complete
 
@@ -79,7 +83,9 @@ set -a; . ./.env.local; set +a
 npm run db:status   # expect "Database schema is up to date!"
 npm run test:db     # 2 tests against the real Neon database
 npm run test:auth   # 4 tests against the real Neon database
-npm run build       # 47 routes
+npm run build       # required before the HTTP test
+npm run test:auth:http # starts production server, full HTTP auth lifecycle
+
 npm run dev
 ```
 
@@ -89,6 +95,15 @@ Credentials login through NextAuth was tested on a production server against
 the real database: valid credentials create a session, while a wrong password,
 an unverified account and a suspended account all fail with
 `CredentialsSignin` and no session.
+
+The full auth lifecycle is covered by `npm run test:auth:http`: valid,
+duplicate and invalid registration; password hash persistence; verification
+token purpose, valid, unknown, expired and reused tokens; NextAuth logout;
+forgot-password non-enumeration; reset token purpose, unknown, expired, weak
+and reused rejection; password change; old password rejected and new password
+accepted; and session revocation after a reset. Email delivery is not
+configured, so no email is sent; token creation and the delivery boundary are
+verified.
 
 ## Blockers
 
@@ -104,6 +119,10 @@ an unverified account and a suspended account all fail with
   `payment_status === 'paid'`.
 - Do not replace the conditional stock decrement with read-then-write.
 - Do not use one token for both verification and password reset.
+- Do not rely on JWT `iat` for password-change revocation. NextAuth rewrites
+  `iat` when it re-encodes the JWT on session reads; use the `sessionIssuedAt`
+  claim set at sign-in. Revocation is picked up at the next database refresh
+  (within 60 seconds).
 - Do not let the seed promote an existing account.
 - Do not show a rating for a product without ratings.
 - Do not run `prisma db push`, `migrate reset` or manual DDL against the
@@ -123,8 +142,7 @@ setup. They contain no credentials. The user-level
 
 ## Next steps
 
-1. Stage B: exercise registration, verification, login, logout, password
-   reset, password change and suspension against the real database.
+1. Stage B is complete over HTTP. Configure Resend before verifying real email delivery.
 2. Stage C: Stripe test mode once keys exist. Decide the stock-release policy
    for a missing webhook.
 3. Stage D: storefront review of search, filter, sort, cart, checkout,
