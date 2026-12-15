@@ -22,6 +22,10 @@
 6. **Neon connected.** Migrations applied to the real `production` branch,
    drift empty, data intact, production build passes, database-backed pages
    render live data.
+7. **Route fixes and auth tests.** Unknown product slugs return a real 404.
+   Unknown sort values fall back to newest. Prisma retries transient
+   pre-execution connection errors on cold starts. Four real-database auth
+   tests run with `npm run test:auth`.
 
 ## What is not complete
 
@@ -74,6 +78,7 @@ npx tsc --noEmit
 set -a; . ./.env.local; set +a
 npm run db:status   # expect "Database schema is up to date!"
 npm run test:db     # 2 tests against the real Neon database
+npm run test:auth   # 4 tests against the real Neon database
 npm run build       # 47 routes
 npm run dev
 ```
@@ -96,6 +101,10 @@ npm run dev
 - Do not show a rating for a product without ratings.
 - Do not run `prisma db push`, `migrate reset` or manual DDL against the
   `production` branch.
+- Do not add a `loading.tsx` above `products/[slug]`; it turns the 404 into a
+  200. The listing loading UI lives in `products/(browse)/loading.tsx`.
+- Do not retry errors that can arrive after a write reached the server
+  (`P1017`, closed socket). Only pre-execution errors are retried.
 - Do not commit `.env.local` or any connection string.
 
 ## `.agents/`

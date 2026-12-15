@@ -21,6 +21,8 @@ unverified because no Stripe or Resend credentials exist.
   stock, paid-only confirmation, idempotent webhooks, stock release, refunds.
 - Storefront honesty: live about-page figures, no fake default ratings.
 - Neon connection, migration reconciliation and real database verification.
+- Route fixes: genuine 404 for unknown products, safe sort fallback, Prisma
+  cold-start retry, real-database auth integration tests.
 
 **Remaining milestones:** authentication flows against the real database,
 Stripe test-mode checkout, storefront review, review submission, admin
@@ -46,7 +48,8 @@ reports the schema is up to date and the drift diff is empty. The live
 database had recorded one old migration name from a gitignored era; that row
 was aligned to the repo baseline after measuring the drift.
 
-**Integration tests:** `npm run test:db` — 2 passed against the real database.
+**Integration tests:** `npm run test:db` — 2 passed; `npm run test:auth` — 4
+passed, both against the real database.
 
 **Data safety verification:** 3 users, 32 products, 13 categories, 3 pages and
 0 orders before and after the migration. No row was dropped or changed.
@@ -97,11 +100,12 @@ committed with this milestone.
 | ----- | ------ |
 | Unit tests (`npm test`) | Passed — 56 |
 | Integration tests (`npm run test:db`) | Passed — 2, real Neon |
+| Auth integration tests (`npm run test:auth`) | Passed — 4, real Neon |
 | Browser tests | Not tested — no browser suite exists |
 | Lint (`npm run lint`) | Passed |
 | TypeScript (`npx tsc --noEmit`) | Passed |
 | Production build (`npm run build`) | Passed — 47 routes |
-| Route smoke test | Passed — `/`, `/products`, `/about`, `/categories`, `/sitemap.xml`, `/login`, `/cart`, `/track-order` all 200 |
+| Production route check | Passed — home, listing, search, category, sort, product detail, about, categories, sitemap all 200; unknown product slug 404 |
 | Stripe / Resend / OAuth | Blocked — no credentials |
 
 ## 6. Remaining risks
@@ -116,16 +120,18 @@ unexecuted, so a defect there is still possible.
 **Medium:**
 - Rate limits are per process without Redis.
 - Legacy email rows may still have uppercase addresses.
-- The direct Neon host is unreachable over IPv6 here; the first CLI call can
-  fail with `P1001` and needs a retry.
+- The direct Neon host is unreachable over IPv6 here; the first Prisma CLI
+  call can fail with `P1001` and needs a retry. Runtime queries retry
+  automatically, but CLI commands do not.
 
 **External requirements:** Stripe test keys and webhook secret, Resend API key,
 optional OAuth credentials.
 
 ## 7. Next actions
 
-1. Exercise authentication flows against the real database: register, verify,
-   login, logout, forgot/reset, password change, suspension.
+1. Exercise the remaining auth flows over HTTP: register, verify, login,
+   logout, forgot/reset server actions. The database rules are already tested
+   by `npm run test:auth`.
 2. Run Stripe test-mode checkout and webhooks once keys exist. Decide the
    stock-release policy for a missing webhook.
 3. Review the storefront: search, filter, sort, cart, checkout, account,

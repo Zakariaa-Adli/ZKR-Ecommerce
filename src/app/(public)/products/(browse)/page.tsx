@@ -51,6 +51,24 @@ export const metadata = {
   description: 'Browse our complete collection of premium products.',
 };
 
+const SORT_OPTIONS = [
+  'newest',
+  'price_asc',
+  'price_desc',
+  'popular',
+  'rating',
+] as const;
+
+type SortOption = (typeof SORT_OPTIONS)[number];
+
+/** Unknown or missing sort values fall back to newest instead of leaving the
+ * query unordered. */
+function parseSort(value: string | undefined): SortOption {
+  return SORT_OPTIONS.includes(value as SortOption)
+    ? (value as SortOption)
+    : 'newest';
+}
+
 export default async function ProductsPage({ searchParams }: Props) {
 
   const page = Number(searchParams.page) || 1;
@@ -88,8 +106,7 @@ export default async function ProductsPage({ searchParams }: Props) {
           : undefined,
 
 
-      sortBy:
-        (searchParams.sort as any) || 'newest',
+      sortBy: parseSort(searchParams.sort),
 
 
       page,

@@ -26,7 +26,8 @@ credentials exist.
 | 4 | `e57a813` | Payment-safe checkout, idempotent webhooks, atomic stock, stock release |
 | 5 | `9387bdd` | Live store figures instead of invented trust signals |
 | 6 | `ab926d4` | Documentation and commit-attribution cleanup |
-| 7 | this commit | Neon connection, migration reconciliation, real database verification |
+| 7 | `3ef3e50` | Neon connection, migration reconciliation, real database verification |
+| 8 | this commit | Storefront route fixes, Prisma cold-start retry, auth integration tests |
 
 ### 7. Neon connection and real database
 
@@ -49,6 +50,23 @@ credentials exist.
 
 Details: `ZKR_NEON_CONNECTION_REPORT.md`.
 
+### 8. Route fixes, retry and auth tests
+
+- Unknown product slugs now return a real HTTP 404. A loading boundary above
+  the page streamed a 200 before `notFound()` ran. The listing page and its
+  loading skeleton moved into a `(browse)` route group, and the root
+  `src/app/loading.tsx` added by the frontend redesign was removed for the same
+  reason. Per-section skeletons remain.
+- This milestone was rebased on the merged frontend redesign (`c5ede57`).
+- Unknown `sort` values fall back to `newest` instead of leaving the query
+  unordered.
+- Prisma retries transient pre-execution connection errors (`P1001`, `P1002`,
+  `P2024`) up to 3 times with 1s, 2s, 3s delays. Neon suspends when idle, so
+  this prevents cold-start failures in builds and page renders. Errors that can
+  arrive after a write reached the server are not retried.
+- Added `npm run test:auth` with four real-database tests: verification gate,
+  suspended and deleted accounts, password reset revocation, password policy.
+
 ---
 
 ## Validation (last run)
@@ -57,12 +75,14 @@ Details: `ZKR_NEON_CONNECTION_REPORT.md`.
 | ----- | ------ |
 | `npm test` | 56 passed, 0 failed |
 | `npm run test:db` | 2 passed, 0 failed (real Neon) |
+| `npm run test:auth` | 4 passed, 0 failed (real Neon) |
 | `npm run lint` | Passed |
 | `npx tsc --noEmit` | Passed |
 | `npm run build` | Passed, 47 routes |
 | `prisma migrate status` | Up to date |
 | `prisma migrate diff` | Empty |
-| Route smoke test (`/`, `/products`, `/about`, `/categories`, `/sitemap.xml`, `/login`, `/cart`, `/track-order`) | All HTTP 200 |
+| Production route check (`/`, `/products`, search, category, sort, product detail, `/about`, `/categories`, `/sitemap.xml`) | All HTTP 200 |
+| Unknown product slug `/products/does-not-exist` | HTTP 404 |
 | Browser interaction | Not performed |
 | Stripe / Resend / OAuth | Not tested, no credentials |
 
@@ -70,9 +90,10 @@ Details: `ZKR_NEON_CONNECTION_REPORT.md`.
 
 ## Remaining roadmap
 
-1. **Stage B** — authentication flows against the real database: register,
-   verify, login, logout, forgot/reset, password change, suspension. Email
-   steps stay blocked without `RESEND_API_KEY`.
+1. **Stage B** — remaining auth flows: real HTTP login/logout through NextAuth,
+   registration server action, forgot/reset server action, suspension. The
+   database-level auth rules are already covered by `npm run test:auth`. Email
+   delivery stays blocked without `RESEND_API_KEY`.
 2. **Stage C** — Stripe test-mode checkout and webhooks. Blocked without keys.
    Decide the stock-release policy for a missing webhook.
 3. **Stage D** — storefront review: search, filter, sort, cart, checkout,

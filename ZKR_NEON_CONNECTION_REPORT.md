@@ -51,6 +51,10 @@ Prisma with the direct connection.
   IPv4 address is used. A retry succeeds. This is a local network condition,
   not a Neon fault.
 - The pooled host (`-pooler`) worked on the first attempt for runtime queries.
+- Because the endpoint suspends when idle, the first query of a build or a
+  cold server can fail. `src/lib/prisma.ts` now retries `P1001`, `P1002` and
+  `P2024` up to 3 times (1s, 2s, 3s) and always rethrows the last error. The
+  database tests use the same idea in `tests/db-connect.ts`.
 
 ## 4. Prisma configuration
 
@@ -111,6 +115,7 @@ manual SQL against application tables.
 | `prisma validate` | Passed |
 | `prisma generate` | Passed |
 | `npm run test:db` | 2 passed, 0 failed |
+| `npm run test:auth` | 4 passed, 0 failed |
 | Data before | 3 users, 32 products, 13 categories, 3 pages, 0 orders |
 | Data after | 3 users, 32 products, 13 categories, 3 pages, 0 orders |
 
@@ -132,8 +137,19 @@ With `npm run dev`, these routes returned HTTP 200 and rendered live data:
 | `/categories` | 200 |
 | `/sitemap.xml` | 200, valid XML |
 | `/login`, `/cart`, `/track-order` | 200 |
+| `/products?search=`, `?category=`, `?sort=price_asc`, `?sort=price_desc` | 200, correct filtered and ordered results |
+| `/products/does-not-exist` | 404 (in a production server) |
 
-## 9. Remaining blockers
+## 9. Storefront fixes found during verification
+
+- Unknown product slugs returned HTTP 200 because a `loading.tsx` boundary
+  above the page streamed the response before `notFound()`. The listing page
+  and its loading skeleton moved to `products/(browse)`. The detail route is
+  outside that group and now returns 404.
+- Unknown `sort` values left the query unordered. They now fall back to
+  `newest`.
+
+## 10. Remaining blockers
 
 - No Stripe keys: checkout and webhooks are still unverified.
 - No Resend key: verification, reset and order emails are still unverified.

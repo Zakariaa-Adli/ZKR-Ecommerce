@@ -173,3 +173,19 @@ before IPv4 is used.
 **Database tests import `PrismaClient` directly.** Importing
 `src/lib/prisma` through `tsx` in a test returns a module namespace whose
 default export is not the client instance. The app itself is unaffected.
+
+**Cold starts are retried, but only before execution.** `src/lib/prisma.ts`
+extends the client with a query hook that retries `P1001`, `P1002` and `P2024`
+up to 3 times (1s, 2s, 3s). These errors mean the query never reached the
+server, so retrying a write cannot apply it twice. Errors that can arrive after
+the statement ran (`P1017`, closed socket) are not retried. The last error is
+always rethrown; failures are never hidden.
+
+**A loading boundary above a `notFound()` page turns 404 into 200.** Next.js
+streams the response with status 200 before the page throws `notFound()`. The
+product listing and its skeleton live in `products/(browse)` so that group has
+the loading UI. The detail route sits outside that group with no `loading.tsx`,
+and the root `src/app/loading.tsx` was removed for the same reason, so an
+unknown slug returns a real 404. Do not add a `loading.tsx` above a route that
+can call `notFound()` without re-checking the status code in a production
+server.
