@@ -35,6 +35,12 @@
    handling, idempotency, stock release and refund state on the real database
    with a test-only signing secret and temporary rows. Gaps are listed in
    `ZKR_STRIPE_INTEGRATION_REPORT.md`.
+10. **Checkout safety hardening.** Definitive Stripe session-creation failures
+    release stock once; uncertain failures stay reserved. Paid orders cannot
+    be cancelled through `cancelOrder`; unpaid cancellation restores product
+    and variant stock once. `/checkout/success` only confirms the owner's
+    database-paid order. Partial refunds are not recorded as full refunds.
+    See `ZKR_CHECKOUT_SAFETY_REPORT.md`.
 
 ## What is not complete
 
@@ -91,6 +97,7 @@ npm run test:auth   # 4 tests against the real Neon database
 npm run build       # required before the HTTP test
 npm run test:auth:http # starts production server, full HTTP auth lifecycle
 npm run test:stripe:offline # starts production server, local signed webhooks
+npm run test:orders # cancellation and stock recovery against the real database
 
 npm run dev
 ```
@@ -115,8 +122,9 @@ verified.
 
 - `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`,
   `RESEND_API_KEY`, `GOOGLE_*`, `GITHUB_*` are not configured.
-- Before enabling live checkout, fix the session-creation failure leak and the
-  other gaps in `ZKR_STRIPE_INTEGRATION_REPORT.md`.
+- Before enabling live checkout, decide the remaining policies and reconciliation
+  design in `ZKR_CHECKOUT_SAFETY_REPORT.md` (uncertain session outcomes,
+  missing webhook, partial-refund schema and stock/refund policy).
 - The direct Neon host is unreachable over IPv6 from this machine. The first
   Prisma CLI call can fail with `P1001`; retry it.
 - Only one Neon branch exists, so local work uses production data.

@@ -199,6 +199,18 @@ No existing customer, product, order or catalog row was modified.
 
 ---
 
+## 6a. Update — Stage C.1 (2026-12-15)
+
+Safe fixes implemented without Stripe credentials; details in
+`ZKR_CHECKOUT_SAFETY_REPORT.md`. Session-creation failures with definitive
+Stripe errors now release the reservation once; uncertain errors stay
+reserved. Paid orders cannot be cancelled through `cancelOrder`. The checkout
+success page requires a signed-in owner and a database-paid order, and shows
+pending states otherwise. Partial refunds are no longer recorded as full
+refunds. Cancellation and recovery restore variant and product stock once.
+Remaining: uncertain session outcomes, missing-webhook reconciliation,
+partial-refund data model and stock/refund policy decisions.
+
 ## 7. Next steps when keys exist
 
 1. Add `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY` and

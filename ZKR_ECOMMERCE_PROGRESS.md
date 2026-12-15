@@ -30,7 +30,8 @@ credentials exist.
 | 8 | `abad491` | Storefront route fixes, Prisma cold-start retry, auth integration tests |
 | 9 | `e0588af` | Real HTTP login verification |
 | 10 | `920296a` | Auth lifecycle verified over HTTP; session revocation fix |
-| 11 | this commit | Stripe implementation audit and offline webhook verification |
+| 11 | `5d2bb41` | Stripe implementation audit and offline webhook verification |
+| 12 | this commit | Checkout and payment safety hardening, cancellation and refund guards |
 
 ### 7. Neon connection and real database
 
@@ -124,17 +125,39 @@ order PENDING with stock reserved; a missing webhook has no automatic recovery;
 partial refunds are marked full; `payment_intent.payment_failed` is ignored;
 refunds do not restore stock; the success page does not check payment status.
 
+### 12. Checkout and payment safety hardening
+
+`ZKR_CHECKOUT_SAFETY_REPORT.md` records the fixes and policy report:
+
+- Definitive Stripe session-creation errors (authentication, permission,
+  invalid request) release the order stock once through the shared guarded
+  `releaseUnpaidOrder`. Uncertain errors (timeout, network, 5xx, rate limit)
+  leave the order `PENDING` and reserved on purpose; the limitation and
+  idempotency-key/reconciliation design are documented.
+- `cancelOrder` only cancels an owner's `PENDING`/`PENDING` order. Paid orders
+  are refused with a support message, no refund is claimed, and product and
+  variant stock is restored exactly once.
+- `/checkout/success` confirms only the signed-in owner's database-paid order;
+  pending, refunded, unowned or unknown orders show non-confirmed states.
+- `charge.refunded` applies only a full refund (`refunded=true` or
+  `amount_refunded >= amount`); partial or unclear refunds are not recorded as
+  full refunds. Partial-refund schema and stock policies remain decisions.
+- Added `npm run test:orders` with real-database cancellation and recovery
+  tests; extended unit tests and the offline webhook test (partial refund,
+  success-page states).
+
 ---
 
 ## Validation (last run)
 
 | Check | Result |
 | ----- | ------ |
-| `npm test` | 56 passed, 0 failed |
+| `npm test` | 62 passed, 0 failed |
 | `npm run test:db` | 2 passed, 0 failed (real Neon) |
 | `npm run test:auth` | 4 passed, 0 failed (real Neon) |
 | `npm run test:auth:http` | 1 passed, 0 failed (production server + real Neon) |
 | `npm run test:stripe:offline` | 1 passed, 0 failed (local signed webhooks + real Neon, no Stripe API) |
+| `npm run test:orders` | 1 passed, 0 failed (cancellation/recovery + real Neon) |
 | `npm run lint` | Passed |
 | `npx tsc --noEmit` | Passed |
 | `npm run build` | Passed, 47 routes |
@@ -154,7 +177,7 @@ refunds do not restore stock; the success page does not check payment status.
 ## Remaining roadmap
 
 1. **Stage B** — done: auth lifecycle verified over HTTP (register, verify, login, logout, forgot/reset, session revocation). Email delivery stays blocked without `RESEND_API_KEY`.
-2. **Stage C** — Stripe test-mode checkout and webhooks. Implementation audit and offline webhook tests done; external test mode blocked without `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`. Decide the stock-release policy for a missing webhook and fix the gaps in `ZKR_STRIPE_INTEGRATION_REPORT.md`.
+2. **Stage C** — Stripe test-mode checkout and webhooks. Audit, offline webhook tests and safe safety fixes done; external test mode blocked without `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`. Remaining policy decisions are listed in `ZKR_CHECKOUT_SAFETY_REPORT.md`.
 3. **Stage D** — storefront review: search, filter, sort, cart, checkout,
    account, order history, empty/loading/error states, mobile layout.
 4. **Stage E** — review submission, moderation, purchase verification.

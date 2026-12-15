@@ -126,3 +126,96 @@ export function canReleaseOrderStock(order: {
     order.status as (typeof NO_RELEASE_STATUSES)[number]
   );
 }
+
+/**
+ * Stripe errors that prove no Checkout Session was created (authentication,
+ * permission or invalid request). Only these may trigger automatic stock
+ * release. Network, timeout, rate-limit and server errors are uncertain: the
+ * request may have reached Stripe, so the order must stay reserved.
+ */
+const DEFINITIVE_STRIPE_CREATE_ERRORS = new Set([
+  'StripeAuthenticationError',
+  'StripePermissionError',
+  'StripeInvalidRequestError',
+]);
+
+export function isDefinitiveStripeCreationFailure(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+
+  const type = (error as { type?: unknown }).type;
+  return typeof type === 'string' && DEFINITIVE_STRIPE_CREATE_ERRORS.has(type);
+}
+
+export type ChargeRefundClassification = 'full' | 'partial' | 'unknown';
+
+/**
+ * Classifies a `charge.refunded` event. A partial refund must never be
+ * recorded as a full order refund.
+ */
+export function classifyChargeRefund(
+  charge: {
+    amount?: unknown;
+    amount_refunded?: unknown;
+    refunded?: unknown;
+  } | null | undefined
+): ChargeRefundClassification {
+  if (!charge || typeof charge !== 'object') return 'unknown';
+
+  if (charge.refunded === true) return 'full';
+
+  const amount = charge.amount;
+  const refundedAmount = charge.amount_refunded;
+
+  if (
+    typeof amount === 'number' &&
+    typeof refundedAmount === 'number' &&
+    amount > 0
+  ) {
+    if (refundedAmount >= amount) return 'full';
+    if (refundedAmount > 0) return 'partial';
+  }
+
+  return 'unknown';
+}
+
+export type CheckoutSuccessState = 'confirmed' | 'processing' | 'not_confirmed';
+
+export type CheckoutSuccessOrder = {
+  orderNumber: string;
+  userId: string;
+  paymentStatus: string;
+  status: string;
+};
+
+/**
+ * The checkout success page may only show "confirmed" when the database says
+ * the viewer's own order is paid. A missing order, another user's order or an
+ * unconfirmed payment must never be presented as confirmed.
+ */
+export function getCheckoutSuccessView(
+  viewerId: string | null | undefined,
+  order: CheckoutSuccessOrder | null | undefined
+): { state: CheckoutSuccessState; orderNumber: string | null } {
+  if (!order || !viewerId || order.userId !== viewerId) {
+    return { state: 'processing', orderNumber: null };
+  }
+
+  const closed = ['CANCELLED', 'REFUNDED', 'FAILED'];
+
+  if (
+    order.paymentStatus === 'PAID' &&
+    !closed.includes(order.status)
+  ) {
+    return { state: 'confirmed', orderNumber: order.orderNumber };
+  }
+
+  if (
+    closed.includes(order.status) ||
+    order.paymentStatus === 'REFUNDED' ||
+    order.paymentStatus === 'FAILED'
+  ) {
+    return { state: 'not_confirmed', orderNumber: order.orderNumber };
+  }
+
+  return { state: 'processing', orderNumber: order.orderNumber };
+}

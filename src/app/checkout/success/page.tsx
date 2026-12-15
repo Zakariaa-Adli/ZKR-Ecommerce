@@ -1,26 +1,71 @@
 import Link from 'next/link';
-import { CheckCircle2, PackageSearch } from 'lucide-react';
+import { getServerSession } from 'next-auth';
+import { CheckCircle2, Clock, XCircle, PackageSearch } from 'lucide-react';
 
+import { authOptions } from '@/lib/auth';
+import prisma from '@/lib/prisma';
 import { retrieveCheckoutSession } from '@/lib/stripe';
+import { getCheckoutSuccessView } from '@/lib/order-policy';
 import { Button } from '@/components/ui/button';
 
+/**
+ * Checkout success page.
+ *
+ * The query string is never proof of payment. The order is resolved from
+ * Stripe (when a key is configured) and then from the database, and only the
+ * owner's order with paymentStatus = PAID is shown as confirmed. Without a
+ * confirmed order the page shows a neutral pending state and never exposes
+ * another customer's order number.
+ */
 export default async function CheckoutSuccessPage({
   searchParams,
 }: {
   searchParams: { session_id?: string };
 }) {
+  const session = await getServerSession(authOptions);
+  const viewerId =
+    (session?.user as { id?: string } | undefined)?.id ?? null;
   const sessionId = searchParams.session_id;
 
-  let orderNumber: string | null = null;
+  let order: {
+    orderNumber: string;
+    userId: string;
+    paymentStatus: string;
+    status: string;
+  } | null = null;
 
-  if (sessionId) {
+  if (viewerId && sessionId && process.env.STRIPE_SECRET_KEY) {
     try {
-      const session = await retrieveCheckoutSession(sessionId);
-      orderNumber = (session.metadata?.orderId as string) || null;
+      const checkoutSession = await retrieveCheckoutSession(sessionId);
+      const orderNumber = checkoutSession.metadata?.orderId;
+
+      if (orderNumber) {
+        const found = await prisma.order.findUnique({
+          where: { orderNumber },
+          select: {
+            orderNumber: true,
+            userId: true,
+            paymentStatus: true,
+            status: true,
+          },
+        });
+
+        if (found && found.userId === viewerId) order = found;
+      }
     } catch (error) {
       console.error('checkout success lookup error:', error);
     }
   }
+
+  const view = getCheckoutSuccessView(viewerId, order);
+  const confirmed = view.state === 'confirmed';
+  const notConfirmed = view.state === 'not_confirmed';
+
+  const title = confirmed
+    ? 'Order confirmed'
+    : notConfirmed
+      ? 'Payment not confirmed'
+      : 'Payment processing';
 
   return (
     <div className="relative min-h-[70vh] flex items-center justify-center px-4 overflow-hidden">
@@ -28,35 +73,70 @@ export default async function CheckoutSuccessPage({
 
       <div className="relative text-center max-w-md">
         <div className="mx-auto w-16 h-16 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center mb-5">
-          <CheckCircle2 className="w-8 h-8 text-primary" />
+          {confirmed ? (
+            <CheckCircle2 className="w-8 h-8 text-primary" />
+          ) : notConfirmed ? (
+            <XCircle className="w-8 h-8 text-muted-foreground" />
+          ) : (
+            <Clock className="w-8 h-8 text-muted-foreground" />
+          )}
         </div>
 
-        <h1 className="text-2xl font-bold text-foreground">Order confirmed</h1>
+        <h1 className="text-2xl font-bold text-foreground">{title}</h1>
         <p className="text-muted-foreground mt-2">
-          {orderNumber ? (
+          {confirmed && view.orderNumber ? (
             <>
               Thank you — your order{' '}
-              <span className="text-foreground font-medium">#{orderNumber}</span> has been
-              placed. We&apos;ll email you a confirmation shortly.
+              <span className="text-foreground font-medium">
+                #{view.orderNumber}
+              </span>{' '}
+              is confirmed and being prepared.
+            </>
+          ) : notConfirmed ? (
+            <>
+              No payment confirmation was found
+              {view.orderNumber ? (
+                <>
+                  {' '}
+                  for order{' '}
+                  <span className="text-foreground font-medium">
+                    #{view.orderNumber}
+                  </span>
+                </>
+              ) : null}
+              . If you were charged, contact support.
             </>
           ) : (
-            'Thank you — your payment was received. We\u2019ll email you a confirmation shortly.'
+            <>
+              Your payment is not confirmed yet. If you completed checkout,
+              this page updates after the payment confirmation arrives.
+              {viewerId
+                ? ' Check your orders for the latest status.'
+                : ' Sign in to see your order status.'}
+            </>
           )}
         </p>
 
         <div className="flex flex-col sm:flex-row gap-3 justify-center mt-6">
-          {orderNumber ? (
+          {confirmed && view.orderNumber ? (
             <Button size="lg" asChild>
-              <Link href={`/account/orders/${orderNumber}`}>
+              <Link href={`/account/orders/${view.orderNumber}`}>
                 <PackageSearch className="w-4 h-4" />
                 View order
               </Link>
             </Button>
-          ) : (
+          ) : viewerId ? (
             <Button size="lg" asChild>
               <Link href="/account/orders">
                 <PackageSearch className="w-4 h-4" />
                 View my orders
+              </Link>
+            </Button>
+          ) : (
+            <Button size="lg" asChild>
+              <Link href="/login">
+                <PackageSearch className="w-4 h-4" />
+                Sign in
               </Link>
             </Button>
           )}

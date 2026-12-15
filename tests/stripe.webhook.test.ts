@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import Stripe from 'stripe';
+import bcrypt from 'bcryptjs';
 
 import { connectWithRetry } from './db-connect';
 
@@ -211,11 +212,13 @@ test('offline Stripe webhook lifecycle', { skip }, async () => {
     const category = await prisma.category.findFirst({ select: { id: true } });
     assert.ok(category, 'at least one category is required');
 
+    const testPassword = 'Offline!TestPass1';
     const user = await prisma.user.create({
       data: {
         email: testEmail,
         name: 'Offline Stripe Test',
         emailVerified: new Date(),
+        password: await bcrypt.hash(testPassword, 10),
       },
     });
     userId = user.id;
@@ -234,6 +237,66 @@ test('offline Stripe webhook lifecycle', { skip }, async () => {
 
     server = startServer();
     await waitForServer(server);
+
+    // The success page is login-protected, and a logged-in viewer opening it
+    // with a query-string session id still does not see "Order confirmed".
+    const unauthSuccess = await fetch(
+      `${base}/checkout/success?session_id=cs_fake_offline`,
+      { redirect: 'manual' }
+    );
+    assert.ok([302, 307, 308].includes(unauthSuccess.status));
+    assert.ok(
+      (unauthSuccess.headers.get('location') || '').includes('/login')
+    );
+
+    if (!process.env.STRIPE_SECRET_KEY) {
+      const jar = new Map<string, string>();
+      const cookieHeader = () =>
+        [...jar.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
+      const absorb = (res: Response) => {
+        const setCookies = (
+          res.headers as Headers & { getSetCookie?: () => string[] }
+        ).getSetCookie?.() || [];
+        for (const raw of setCookies) {
+          const [pair] = raw.split(';');
+          const index = pair.indexOf('=');
+          if (index < 0) continue;
+          const name = pair.slice(0, index).trim();
+          const value = pair.slice(index + 1).trim();
+          if (!value) jar.delete(name);
+          else jar.set(name, value);
+        }
+      };
+
+      const csrfRes = await fetch(`${base}/api/auth/csrf`);
+      absorb(csrfRes);
+      const { csrfToken } = (await csrfRes.json()) as { csrfToken: string };
+      const loginRes = await fetch(`${base}/api/auth/callback/credentials`, {
+        method: 'POST',
+        redirect: 'manual',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          cookie: cookieHeader(),
+        },
+        body: new URLSearchParams({
+          csrfToken,
+          email: testEmail,
+          password: testPassword,
+          callbackUrl: `${base}/account`,
+          json: 'true',
+        }),
+      });
+      absorb(loginRes);
+
+      const successPage = await fetch(
+        `${base}/checkout/success?session_id=cs_fake_offline`,
+        { redirect: 'manual', headers: { cookie: cookieHeader() } }
+      );
+      assert.equal(successPage.status, 200);
+      const html = await successPage.text();
+      assert.equal(html.includes('Order confirmed'), false);
+      assert.equal(html.includes('Payment processing'), true);
+    }
 
     // Unauthenticated checkout request is rejected before any work happens.
     const checkoutRes = await fetch(`${base}/api/checkout`, {
@@ -325,11 +388,28 @@ test('offline Stripe webhook lifecycle', { skip }, async () => {
     assert.equal(unknownOrderPaid.status, 200);
     assert.equal(unknownOrderPaid.data.received, true);
 
-    // Refund marks the paid order REFUNDED. Stock is not restored (current
-    // documented policy), and duplicate refunds are idempotent.
+    // A partial refund must not be recorded as a full refund.
+    const partialRefund = await sendEvent('charge.refunded', {
+      id: 'ch_offline',
+      payment_intent: 'pi_offline_paid',
+      amount: 3998,
+      amount_refunded: 1000,
+      refunded: false,
+    });
+    assert.equal(partialRefund.status, 200);
+    const afterPartial = await getOrder(paidOrder.orderNumber);
+    assert.equal(afterPartial.paymentStatus, 'PAID');
+    assert.equal(afterPartial.status, 'CONFIRMED');
+    assert.equal(await stock(), 4);
+
+    // A full refund marks the paid order REFUNDED. Stock is not restored
+    // (current documented policy), and duplicate refunds are idempotent.
     const refunded = await sendEvent('charge.refunded', {
       id: 'ch_offline',
       payment_intent: 'pi_offline_paid',
+      amount: 3998,
+      amount_refunded: 3998,
+      refunded: true,
     });
     assert.equal(refunded.status, 200);
     let afterRefund = await getOrder(paidOrder.orderNumber);
@@ -340,6 +420,9 @@ test('offline Stripe webhook lifecycle', { skip }, async () => {
     const duplicateRefund = await sendEvent('charge.refunded', {
       id: 'ch_offline',
       payment_intent: 'pi_offline_paid',
+      amount: 3998,
+      amount_refunded: 3998,
+      refunded: true,
     });
     assert.equal(duplicateRefund.status, 200);
     afterRefund = await getOrder(paidOrder.orderNumber);

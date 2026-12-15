@@ -4,10 +4,11 @@ import prisma from '@/lib/prisma';
 import { constructWebhookEvent } from '@/lib/stripe';
 import { sendOrderConfirmationEmail } from '@/lib/email';
 import {
-  canReleaseOrderStock,
   checkoutOrderId,
+  classifyChargeRefund,
   isPaidCheckoutSession,
 } from '@/lib/order-policy';
+import { releaseUnpaidOrder } from '@/lib/order-recovery';
 
 /**
  * Stripe webhook.
@@ -50,44 +51,6 @@ async function markOrderPaid(orderNumber: string, paymentIntentId?: string | nul
       Number(order.total)
     ).catch(() => {});
   }
-}
-
-async function releaseUnpaidOrder(orderNumber: string) {
-  await prisma.$transaction(async (tx: any) => {
-    const order = await tx.order.findUnique({
-      where: { orderNumber },
-      include: { items: true },
-    });
-
-    if (!order || !canReleaseOrderStock(order)) return;
-
-    // Guard the transition: only one event can move this order to FAILED and
-    // therefore only one event restores its stock.
-    const released = await tx.order.updateMany({
-      where: {
-        id: order.id,
-        paymentStatus: 'PENDING',
-        status: { notIn: ['CANCELLED', 'FAILED'] },
-      },
-      data: { status: 'FAILED' },
-    });
-
-    if (released.count === 0) return;
-
-    for (const item of order.items) {
-      if (item.variantId) {
-        await tx.productVariant.updateMany({
-          where: { id: item.variantId },
-          data: { stock: { increment: item.quantity } },
-        });
-      } else {
-        await tx.product.updateMany({
-          where: { id: item.productId },
-          data: { stock: { increment: item.quantity } },
-        });
-      }
-    }
-  });
 }
 
 export async function POST(req: Request) {
@@ -150,7 +113,17 @@ export async function POST(req: Request) {
       }
 
       case 'charge.refunded': {
-        const paymentIntentId = event.data.object.payment_intent;
+        const charge = event.data.object;
+        const refund = classifyChargeRefund(charge);
+
+        // Partial or unclear refunds are not recorded as a full refund.
+        // Their handling needs a partial-refund data model decision.
+        if (refund !== 'full') {
+          console.warn(`Charge refund not applied (${refund} refund).`);
+          break;
+        }
+
+        const paymentIntentId = charge.payment_intent;
 
         if (typeof paymentIntentId === 'string') {
           await prisma.order.updateMany({

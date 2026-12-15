@@ -3,6 +3,8 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { createOrderFromItems, createPaymentIntent } from '@/services/order.service';
 import { AppError } from '@/lib/auth-errors';
+import { isDefinitiveStripeCreationFailure } from '@/lib/order-policy';
+import { releaseUnpaidOrder } from '@/lib/order-recovery';
 
 export async function POST(req: Request) {
   try {
@@ -48,7 +50,44 @@ export async function POST(req: Request) {
     });
 
     // Creates the Stripe Checkout session tied to that real order.
-    const { url } = await createPaymentIntent(order.id);
+    let url: string | null = null;
+
+    try {
+      const payment = await createPaymentIntent(order.id);
+      url = payment.url;
+    } catch (paymentError) {
+      console.error('checkout payment start error:', paymentError);
+
+      // Only a definitive Stripe rejection (bad key, permission or invalid
+      // request) proves no session was created. Release the reservation in
+      // that case with the guarded transition. Network, timeout, rate-limit
+      // and server errors are uncertain: keep the reservation so a session
+      // that may exist is never released while it could still be paid.
+      if (isDefinitiveStripeCreationFailure(paymentError)) {
+        try {
+          await releaseUnpaidOrder(order.orderNumber);
+        } catch (releaseError) {
+          console.error('checkout release error:', releaseError);
+        }
+
+        return NextResponse.json(
+          { error: 'Could not start payment. Please try again.' },
+          { status: 502 }
+        );
+      }
+
+      return NextResponse.json(
+        { error: 'Could not start payment. Please check your orders before trying again.' },
+        { status: 502 }
+      );
+    }
+
+    if (!url) {
+      return NextResponse.json(
+        { error: 'Could not start payment. Please check your orders before trying again.' },
+        { status: 502 }
+      );
+    }
 
     return NextResponse.json({ url });
   } catch (error: any) {

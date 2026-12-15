@@ -10,6 +10,7 @@ import {
   stockGuardWhere,
 } from '@/lib/order-policy';
 import { UnauthorizedError, AppError } from '@/lib/auth-errors';
+import { cancelUnpaidOrderForUser } from '@/lib/order-recovery';
 import { addressSchema } from '@/lib/validations';
 
 export async function createOrder(data: {
@@ -364,33 +365,27 @@ export async function cancelOrder(orderNumber: string) {
   const session = await auth();
   if (!session?.user?.id) throw new UnauthorizedError();
 
-  const order = await prisma.order.findUnique({
-    where: { orderNumber },
-    include: { items: true },
-  });
+  // Cancellation only applies to an unpaid, pending order owned by the
+  // caller. Paid orders need a verified refund; stock is restored exactly
+  // once for product and variant lines.
+  const result = await cancelUnpaidOrderForUser(
+    orderNumber,
+    session.user.id
+  );
 
-  if (!order || order.userId !== session.user.id) {
+  if (result === 'not_found') {
     throw new AppError('Order not found', 404);
   }
 
-  if (!['PENDING', 'CONFIRMED'].includes(order.status)) {
-    throw new AppError('Order cannot be cancelled');
+  if (result === 'paid') {
+    throw new AppError(
+      'Paid orders cannot be cancelled here. Contact support for a refund.'
+    );
   }
 
-  await prisma.$transaction(async (tx: any) => {
-    await tx.order.update({
-      where: { id: order.id },
-      data: { status: 'CANCELLED' },
-    });
-
-    // Restore stock
-    for (const item of order.items) {
-      await tx.product.update({
-        where: { id: item.productId },
-        data: { stock: { increment: item.quantity } },
-      });
-    }
-  });
+  if (result === 'not_cancellable') {
+    throw new AppError('Order cannot be cancelled');
+  }
 
   revalidatePath('/account/orders');
   return { success: true };

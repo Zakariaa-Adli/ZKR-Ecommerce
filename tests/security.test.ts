@@ -43,6 +43,9 @@ import {
   canMarkOrderPaid,
   canReleaseOrderStock,
   checkoutOrderId,
+  classifyChargeRefund,
+  getCheckoutSuccessView,
+  isDefinitiveStripeCreationFailure,
   isPaidCheckoutSession,
   mergeLineItems,
   normalizeQuantity,
@@ -555,6 +558,109 @@ test('releases stock only for an unpaid, unshipped order', () => {
   assert.equal(canReleaseOrderStock({ paymentStatus: 'PAID', status: 'CONFIRMED' }), false);
   assert.equal(canReleaseOrderStock({ paymentStatus: 'PENDING', status: 'FAILED' }), false);
   assert.equal(canReleaseOrderStock({ paymentStatus: 'PENDING', status: 'SHIPPED' }), false);
+});
+
+test('only definitive Stripe creation failures allow automatic release', () => {
+  assert.equal(
+    isDefinitiveStripeCreationFailure({ type: 'StripeAuthenticationError' }),
+    true
+  );
+  assert.equal(
+    isDefinitiveStripeCreationFailure({ type: 'StripeInvalidRequestError' }),
+    true
+  );
+  assert.equal(
+    isDefinitiveStripeCreationFailure({ type: 'StripePermissionError' }),
+    true
+  );
+  assert.equal(
+    isDefinitiveStripeCreationFailure({ type: 'StripeConnectionError' }),
+    false
+  );
+  assert.equal(isDefinitiveStripeCreationFailure({ type: 'StripeAPIError' }), false);
+  assert.equal(
+    isDefinitiveStripeCreationFailure({ type: 'StripeRateLimitError' }),
+    false
+  );
+  assert.equal(isDefinitiveStripeCreationFailure(new Error('timeout')), false);
+  assert.equal(isDefinitiveStripeCreationFailure(null), false);
+});
+
+test('classifies full, partial and unknown charge refunds', () => {
+  assert.equal(
+    classifyChargeRefund({ amount: 1000, amount_refunded: 1000, refunded: true }),
+    'full'
+  );
+  assert.equal(
+    classifyChargeRefund({ amount: 1000, amount_refunded: 250, refunded: false }),
+    'partial'
+  );
+  assert.equal(
+    classifyChargeRefund({ amount: 1000, amount_refunded: 1000, refunded: false }),
+    'full'
+  );
+  assert.equal(classifyChargeRefund({ amount: 1000, amount_refunded: 0 }), 'unknown');
+  assert.equal(classifyChargeRefund({ refunded: false }), 'unknown');
+  assert.equal(classifyChargeRefund(null), 'unknown');
+});
+
+const successOrder = {
+  orderNumber: 'ZKR-1',
+  userId: 'user-a',
+  paymentStatus: 'PAID',
+  status: 'CONFIRMED',
+};
+
+test('confirms checkout success only for the owner paid order', () => {
+  assert.deepEqual(getCheckoutSuccessView('user-a', successOrder), {
+    state: 'confirmed',
+    orderNumber: 'ZKR-1',
+  });
+});
+
+test('never shows a pending order as confirmed', () => {
+  assert.deepEqual(
+    getCheckoutSuccessView('user-a', {
+      ...successOrder,
+      paymentStatus: 'PENDING',
+      status: 'PENDING',
+    }),
+    { state: 'processing', orderNumber: 'ZKR-1' }
+  );
+  assert.deepEqual(getCheckoutSuccessView('user-a', null), {
+    state: 'processing',
+    orderNumber: null,
+  });
+  assert.deepEqual(getCheckoutSuccessView(null, successOrder), {
+    state: 'processing',
+    orderNumber: null,
+  });
+});
+
+test('does not expose another customer order on checkout success', () => {
+  assert.deepEqual(getCheckoutSuccessView('user-b', successOrder), {
+    state: 'processing',
+    orderNumber: null,
+  });
+});
+
+test('shows refunded or cancelled orders as not confirmed', () => {
+  assert.deepEqual(
+    getCheckoutSuccessView('user-a', {
+      ...successOrder,
+      paymentStatus: 'REFUNDED',
+      status: 'REFUNDED',
+    }),
+    { state: 'not_confirmed', orderNumber: 'ZKR-1' }
+  );
+  assert.deepEqual(
+    getCheckoutSuccessView('user-a', {
+      ...successOrder,
+      paymentStatus: 'PENDING',
+      status: 'CANCELLED',
+    }),
+    { state: 'not_confirmed', orderNumber: 'ZKR-1' }
+  );
 });
 
 test('warns when a pooled Neon URL has no direct URL', () => {

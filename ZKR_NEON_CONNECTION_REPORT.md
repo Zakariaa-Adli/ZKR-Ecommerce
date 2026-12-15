@@ -117,6 +117,7 @@ manual SQL against application tables.
 | `npm run test:db` | 2 passed, 0 failed |
 | `npm run test:auth` | 4 passed, 0 failed |
 | `npm run test:auth:http` | 1 test passed, 0 failed (full HTTP auth lifecycle; temporary rows removed) |
+| `npm run test:orders` / `npm run test:stripe:offline` | Passed; temporary user/product/variant/order rows removed, counts unchanged |
 | Data before | 3 users, 32 products, 13 categories, 3 pages, 0 orders |
 | Data after | 3 users, 32 products, 13 categories, 3 pages, 0 orders |
 

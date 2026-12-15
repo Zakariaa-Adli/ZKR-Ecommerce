@@ -27,6 +27,10 @@ unverified because no Stripe or Resend credentials exist.
   forgot/reset, token purpose and session revocation, with a session
   revocation defect fixed.
 - Stripe implementation audit and offline webhook lifecycle test.
+- Checkout and payment safety hardening: guarded release on definitive Stripe
+  session-creation failure, paid-order cancellation refusal with variant-aware
+  stock recovery, database-authoritative success page, full-only refund
+  transition.
 
 **Remaining milestones:** Stripe test-mode checkout, storefront review,
 review submission, admin sections, design-system pass, browser tests.
@@ -108,6 +112,7 @@ committed with this milestone.
 | Auth integration tests (`npm run test:auth`) | Passed — 4, real Neon |
 | Auth HTTP lifecycle (`npm run test:auth:http`) | Passed — 1 test, production server + real Neon |
 | Offline Stripe webhook test (`npm run test:stripe:offline`) | Passed — 1 test, local signed events + real Neon, no Stripe API |
+| Order safety test (`npm run test:orders`) | Passed — 1 test, real Neon |
 | Browser tests | Not tested — no browser suite exists |
 | Lint (`npm run lint`) | Passed |
 | TypeScript (`npx tsc --noEmit`) | Passed |
@@ -118,9 +123,10 @@ committed with this milestone.
 
 ## 6. Remaining risks
 
-**Critical:** Session creation failure can leave stock reserved; a missing
-webhook has no reconciliation. Live checkout must not be enabled until these
-are fixed and Stripe test mode is run. See `ZKR_STRIPE_INTEGRATION_REPORT.md`.
+**Critical:** Uncertain Stripe session-creation failures and missing webhooks
+can still leave stock reserved because no session id is stored and no
+reconciliation job exists. Live checkout must not be enabled until the policies
+in `ZKR_CHECKOUT_SAFETY_REPORT.md` are decided and Stripe test mode is run.
 
 **High:**
 - A missing Stripe webhook leaves stock reserved with no automatic release.

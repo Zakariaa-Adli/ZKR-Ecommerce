@@ -114,12 +114,29 @@ it is confirmed.
 `paymentId`. Stock is not restored automatically on refund; that is a business
 decision still to be made.
 
-**Known payment gaps (audited 2026-12-15, not fixed).** Session creation
-failure after the order transaction leaves stock reserved with no Stripe
-session to expire. A missing webhook has no reconciliation job. Partial refunds
-are recorded as full refunds. `payment_intent.payment_failed` does not release
-stock; expiry does. The success page does not check payment status. Do not
-enable live checkout before deciding these; see `ZKR_STRIPE_INTEGRATION_REPORT.md`.
+**Session-creation failure recovery (2026-12-15).** Only definitive Stripe
+creation errors (`Authentication`, `Permission`, `InvalidRequest`) prove no
+session exists and may release the order (`releaseUnpaidOrder`, order
+`PENDING -> FAILED`, stock restored once). Uncertain errors (connection,
+timeout, API/5xx, rate limit) must keep the reservation. Do not release stock
+for uncertain errors without a stored session id/idempotency recovery.
+
+**Cancellation and stock recovery.** `cancelUnpaidOrderForUser` cancels only an
+owner's `PENDING`/`PENDING` order; paid orders are refused without claiming a
+refund. All restore paths use `restoreOrderStock` inside a guarded transaction
+so product and variant stock restore exactly once.
+
+**Success page is database-authoritative.** `/checkout/success` shows
+"Order confirmed" only for the signed-in owner's order with `paymentStatus =
+PAID` and a non-closed status. Query strings are never proof of payment.
+
+**Refund classification.** `charge.refunded` applies a full transition only
+when `refunded === true` or `amount_refunded >= amount`. Partial or unclear
+refunds are logged and ignored until a partial-refund data model exists.
+
+**Still open.** Missing/late webhook reconciliation, uncertain session outcome
+recovery, partial refunds schema, refund stock policy, paid-order refund
+workflow. See `ZKR_CHECKOUT_SAFETY_REPORT.md`.
 
 ---
 
@@ -139,6 +156,9 @@ Tests use Node's built-in runner with `tsx`; no test framework is added.
 permissions, token purpose, password policy, rate-limit windows, environment
 validation, cart ownership and order/payment policy. Database tests live in
 `tests/db.integration.test.ts` and skip without `DATABASE_URL`.
+
+`tests/order-safety.integration.test.ts` (`npm run test:orders`) tests
+cancellation and stock recovery against the real database with temporary rows.
 
 `tests/stripe.webhook.test.ts` (`npm run test:stripe:offline`) starts the
 production server with a random test-only `STRIPE_WEBHOOK_SECRET`, sends signed
