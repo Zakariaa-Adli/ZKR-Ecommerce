@@ -29,7 +29,8 @@ credentials exist.
 | 7 | `3ef3e50` | Neon connection, migration reconciliation, real database verification |
 | 8 | `abad491` | Storefront route fixes, Prisma cold-start retry, auth integration tests |
 | 9 | `e0588af` | Real HTTP login verification |
-| 10 | this commit | Auth lifecycle verified over HTTP; session revocation fix |
+| 10 | `920296a` | Auth lifecycle verified over HTTP; session revocation fix |
+| 11 | this commit | Stripe implementation audit and offline webhook verification |
 
 ### 7. Neon connection and real database
 
@@ -105,6 +106,24 @@ check uses it.
 No email was delivered: token generation, storage and the delivery boundary
 are verified, but `RESEND_API_KEY` is absent.
 
+### 11. Stripe audit and offline webhook verification
+
+`STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY` and `STRIPE_WEBHOOK_SECRET` are
+missing, so external Stripe testing stopped. The audit is in
+`ZKR_STRIPE_INTEGRATION_REPORT.md`.
+
+Added `npm run test:stripe:offline` (`tests/stripe.webhook.test.ts`). It starts
+the production server with a temporary test-only webhook secret, sends signed
+webhook events over HTTP and checks signature rejection, unpaid vs paid
+confirmation, duplicate delivery, refund, expiry and async-failure stock
+release on the real database. Temporary rows are removed and counts are
+compared before and after. It makes no Stripe API call.
+
+Gaps recorded, no policy changed: Stripe session creation failure leaves an
+order PENDING with stock reserved; a missing webhook has no automatic recovery;
+partial refunds are marked full; `payment_intent.payment_failed` is ignored;
+refunds do not restore stock; the success page does not check payment status.
+
 ---
 
 ## Validation (last run)
@@ -115,6 +134,7 @@ are verified, but `RESEND_API_KEY` is absent.
 | `npm run test:db` | 2 passed, 0 failed (real Neon) |
 | `npm run test:auth` | 4 passed, 0 failed (real Neon) |
 | `npm run test:auth:http` | 1 passed, 0 failed (production server + real Neon) |
+| `npm run test:stripe:offline` | 1 passed, 0 failed (local signed webhooks + real Neon, no Stripe API) |
 | `npm run lint` | Passed |
 | `npx tsc --noEmit` | Passed |
 | `npm run build` | Passed, 47 routes |
@@ -126,15 +146,15 @@ are verified, but `RESEND_API_KEY` is absent.
 | HTTP auth lifecycle (register, verify, logout, forgot/reset, session revocation, cleanup) | Verified against a production server |
 | Database after HTTP test | Same as before: 3 users, 32 products, 13 categories, 3 pages, 0 orders, 0 tokens, 0 sessions, 0 `@example.invalid` users |
 | Browser interaction | Not performed |
-| Stripe / Resend / OAuth | Not tested, no credentials |
+| Stripe external flows | Blocked — no Stripe credentials; offline webhook handling verified only |
+| Resend / OAuth | Not tested, no credentials |
 
 ---
 
 ## Remaining roadmap
 
 1. **Stage B** — done: auth lifecycle verified over HTTP (register, verify, login, logout, forgot/reset, session revocation). Email delivery stays blocked without `RESEND_API_KEY`.
-2. **Stage C** — Stripe test-mode checkout and webhooks. Blocked without keys.
-   Decide the stock-release policy for a missing webhook.
+2. **Stage C** — Stripe test-mode checkout and webhooks. Implementation audit and offline webhook tests done; external test mode blocked without `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`. Decide the stock-release policy for a missing webhook and fix the gaps in `ZKR_STRIPE_INTEGRATION_REPORT.md`.
 3. **Stage D** — storefront review: search, filter, sort, cart, checkout,
    account, order history, empty/loading/error states, mobile layout.
 4. **Stage E** — review submission, moderation, purchase verification.
@@ -146,7 +166,7 @@ are verified, but `RESEND_API_KEY` is absent.
 
 ## Known blockers and risks
 
-- **No Stripe keys.** Checkout and webhook behaviour is code-reviewed only.
+- **No Stripe keys.** Checkout and real webhook delivery are unverified; only offline signed webhook handling is tested.
 - **No Resend key.** Verification and reset emails cannot be sent.
 - **No OAuth credentials.** Google and GitHub sign-in stay disabled.
 - **One branch only.** Local work runs against the `production` branch data.

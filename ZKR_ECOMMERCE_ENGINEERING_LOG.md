@@ -114,6 +114,13 @@ it is confirmed.
 `paymentId`. Stock is not restored automatically on refund; that is a business
 decision still to be made.
 
+**Known payment gaps (audited 2026-12-15, not fixed).** Session creation
+failure after the order transaction leaves stock reserved with no Stripe
+session to expire. A missing webhook has no reconciliation job. Partial refunds
+are recorded as full refunds. `payment_intent.payment_failed` does not release
+stock; expiry does. The success page does not check payment status. Do not
+enable live checkout before deciding these; see `ZKR_STRIPE_INTEGRATION_REPORT.md`.
+
 ---
 
 ## Storefront
@@ -132,6 +139,12 @@ Tests use Node's built-in runner with `tsx`; no test framework is added.
 permissions, token purpose, password policy, rate-limit windows, environment
 validation, cart ownership and order/payment policy. Database tests live in
 `tests/db.integration.test.ts` and skip without `DATABASE_URL`.
+
+`tests/stripe.webhook.test.ts` (`npm run test:stripe:offline`) starts the
+production server with a random test-only `STRIPE_WEBHOOK_SECRET`, sends signed
+events to `/api/webhooks/stripe` and checks the real database transitions. It
+makes no Stripe API call and does not prove Stripe's own delivery. It creates a
+temporary user, product and orders and asserts the counts return to baseline.
 
 `tests/auth.http.test.ts` (`npm run test:auth:http`) starts the production
 server, discovers the built server action ids from `.next/server/chunks`, and

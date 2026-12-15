@@ -30,6 +30,11 @@
    server and verifies registration, email verification, logout, forgot/reset
    password, token purpose, old/new password and session revocation over real
    HTTP with a temporary account that is deleted afterwards.
+9. **Stripe audit and offline webhook tests.** External Stripe testing is
+   blocked without keys. `npm run test:stripe:offline` verifies signed webhook
+   handling, idempotency, stock release and refund state on the real database
+   with a test-only signing secret and temporary rows. Gaps are listed in
+   `ZKR_STRIPE_INTEGRATION_REPORT.md`.
 
 ## What is not complete
 
@@ -85,6 +90,7 @@ npm run test:db     # 2 tests against the real Neon database
 npm run test:auth   # 4 tests against the real Neon database
 npm run build       # required before the HTTP test
 npm run test:auth:http # starts production server, full HTTP auth lifecycle
+npm run test:stripe:offline # starts production server, local signed webhooks
 
 npm run dev
 ```
@@ -107,8 +113,10 @@ verified.
 
 ## Blockers
 
-- `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `RESEND_API_KEY`,
-  `GOOGLE_*`, `GITHUB_*` are not configured.
+- `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`,
+  `RESEND_API_KEY`, `GOOGLE_*`, `GITHUB_*` are not configured.
+- Before enabling live checkout, fix the session-creation failure leak and the
+  other gaps in `ZKR_STRIPE_INTEGRATION_REPORT.md`.
 - The direct Neon host is unreachable over IPv6 from this machine. The first
   Prisma CLI call can fail with `P1001`; retry it.
 - Only one Neon branch exists, so local work uses production data.
@@ -144,6 +152,6 @@ setup. They contain no credentials. The user-level
 
 1. Stage B is complete over HTTP. Configure Resend before verifying real email delivery.
 2. Stage C: Stripe test mode once keys exist. Decide the stock-release policy
-   for a missing webhook.
+   for a missing webhook and fix the audit gaps in `ZKR_STRIPE_INTEGRATION_REPORT.md`.
 3. Stage D: storefront review of search, filter, sort, cart, checkout,
    account, order history and mobile layout.

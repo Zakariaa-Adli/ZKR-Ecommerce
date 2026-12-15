@@ -26,6 +26,7 @@ unverified because no Stripe or Resend credentials exist.
 - Auth lifecycle verified over HTTP: registration, verification, logout,
   forgot/reset, token purpose and session revocation, with a session
   revocation defect fixed.
+- Stripe implementation audit and offline webhook lifecycle test.
 
 **Remaining milestones:** Stripe test-mode checkout, storefront review,
 review submission, admin sections, design-system pass, browser tests.
@@ -106,6 +107,7 @@ committed with this milestone.
 | Integration tests (`npm run test:db`) | Passed — 2, real Neon |
 | Auth integration tests (`npm run test:auth`) | Passed — 4, real Neon |
 | Auth HTTP lifecycle (`npm run test:auth:http`) | Passed — 1 test, production server + real Neon |
+| Offline Stripe webhook test (`npm run test:stripe:offline`) | Passed — 1 test, local signed events + real Neon, no Stripe API |
 | Browser tests | Not tested — no browser suite exists |
 | Lint (`npm run lint`) | Passed |
 | TypeScript (`npx tsc --noEmit`) | Passed |
@@ -116,8 +118,9 @@ committed with this milestone.
 
 ## 6. Remaining risks
 
-**Critical:** None in the database layer. Payment and email paths are
-unexecuted, so a defect there is still possible.
+**Critical:** Session creation failure can leave stock reserved; a missing
+webhook has no reconciliation. Live checkout must not be enabled until these
+are fixed and Stripe test mode is run. See `ZKR_STRIPE_INTEGRATION_REPORT.md`.
 
 **High:**
 - A missing Stripe webhook leaves stock reserved with no automatic release.
@@ -140,7 +143,8 @@ optional OAuth credentials.
 ## 7. Next actions
 
 1. Auth lifecycle is verified over HTTP. Configure Resend when a key exists to
-   verify real email delivery.
+   verify real email delivery. Add Stripe test keys and run test-mode checkout
+   and webhook delivery.
 2. Run Stripe test-mode checkout and webhooks once keys exist. Decide the
    stock-release policy for a missing webhook.
 3. Review the storefront: search, filter, sort, cart, checkout, account,
