@@ -20,7 +20,7 @@ const CLOSED_ORDER_STATUSES = [
   'FAILED',
 ] as const;
 
-const NO_RELEASE_STATUSES = [
+export const NO_RELEASE_ORDER_STATUSES = [
   'CANCELLED',
   'REFUNDED',
   'FAILED',
@@ -122,9 +122,22 @@ export function canReleaseOrderStock(order: {
 }): boolean {
   if (order.paymentStatus !== 'PENDING') return false;
 
-  return !NO_RELEASE_STATUSES.includes(
-    order.status as (typeof NO_RELEASE_STATUSES)[number]
+  return !NO_RELEASE_ORDER_STATUSES.includes(
+    order.status as (typeof NO_RELEASE_ORDER_STATUSES)[number]
   );
+}
+
+/**
+ * The exact conditional update used for guarded stock release. It shares the
+ * same status policy as canReleaseOrderStock so read and write guards cannot
+ * drift and cannot release SHIPPED or DELIVERED orders.
+ */
+export function releaseUnpaidOrderWhere(id: string) {
+  return {
+    id,
+    paymentStatus: 'PENDING',
+    status: { notIn: [...NO_RELEASE_ORDER_STATUSES] },
+  };
 }
 
 /**

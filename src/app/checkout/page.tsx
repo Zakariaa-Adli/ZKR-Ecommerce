@@ -28,6 +28,11 @@ import { toast } from 'sonner';
 
 import { useCartStore } from '@/stores/cart.store';
 import { formatPrice } from '@/lib/utils';
+import {
+  clearCheckoutIdempotencyKey,
+  getOrCreateCheckoutIdempotencyKeyForItems,
+  shouldClearCheckoutIdempotencyKeyOnResult,
+} from '@/lib/checkout-client-key';
 import { getRecommendedProducts } from '@/services/product.service';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -75,6 +80,7 @@ export default function CheckoutPage() {
   const clearCart = useCartStore((state) => state.clearCart);
 
   const [loading, setLoading] = useState(false);
+  const [conflictNotice, setConflictNotice] = useState(false);
 
   const subtotal = useMemo(
     () => items.reduce((sum, item) => sum + item.price * item.quantity, 0),
@@ -110,13 +116,26 @@ export default function CheckoutPage() {
     setLoading(true);
 
     try {
+      const idempotencyKey = await getOrCreateCheckoutIdempotencyKeyForItems(
+        items.map((item) => ({
+          productId: item.productId,
+          variantId: item.variantId,
+          quantity: item.quantity,
+        }))
+      );
+
       const res = await fetch('/api/checkout', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          'Idempotency-Key': idempotencyKey,
         },
         body: JSON.stringify({
-          items,
+          items: items.map((item) => ({
+            productId: item.productId,
+            variantId: item.variantId,
+            quantity: item.quantity,
+          })),
           shippingAddress: {
             fullName: data.fullName,
             email: data.email,
@@ -128,14 +147,51 @@ export default function CheckoutPage() {
         }),
       });
 
-      const result = await res.json();
+      const result = await res.json().catch(() => ({}));
 
       if (res.ok && result?.url) {
+        await clearCheckoutIdempotencyKey();
+        setConflictNotice(false);
         clearCart(); // clear BEFORE redirect (safe UX)
         window.location.href = result.url; // Stripe hosted checkout
-      } else {
-        toast.error(result?.error || 'Something went wrong. Please try again.');
+        return;
       }
+
+      if (res.ok && result?.status === 'paid') {
+        await clearCheckoutIdempotencyKey();
+        setConflictNotice(false);
+        clearCart();
+        toast.success('This checkout is already complete.');
+        if (result.orderNumber) {
+          router.push(`/account/orders/${result.orderNumber}`);
+        }
+        return;
+      }
+
+      if (res.ok && result?.status === 'processing') {
+        toast.message(
+          result?.message || 'Payment is being confirmed. Check your orders.'
+        );
+        return;
+      }
+
+      if (result?.code === 'idempotency_conflict') {
+        setConflictNotice(true);
+        toast.error(
+          result?.error || 'This checkout key was used with different details.'
+        );
+        return;
+      }
+
+      // Network timeouts and uncertain CREATING responses keep the same key so
+      // the next submit resolves the existing attempt. Only a terminal outcome
+      // starts a fresh checkout key.
+      if (shouldClearCheckoutIdempotencyKeyOnResult(result ?? {})) {
+        await clearCheckoutIdempotencyKey();
+        setConflictNotice(false);
+      }
+
+      toast.error(result?.error || 'Something went wrong. Please try again.');
     } catch (err) {
       console.error(err);
       toast.error('Something went wrong. Please try again.');
@@ -328,6 +384,40 @@ export default function CheckoutPage() {
                 </div>
               ))}
             </div>
+
+            {conflictNotice && (
+              <div
+                role="alert"
+                className="rounded-xl border border-accent/40 bg-accent/5 p-4 space-y-3 text-sm"
+              >
+                <p className="font-medium text-foreground">
+                  These checkout details differ from the checkout already started.
+                </p>
+                <p className="text-muted-foreground">
+                  Check your existing orders first. If you still want a fresh checkout, start it explicitly below. Your previous order was not changed by this message.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => router.push('/account/orders')}
+                  >
+                    Check my orders
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={async () => {
+                      await clearCheckoutIdempotencyKey();
+                      setConflictNotice(false);
+                      toast.message('Fresh checkout ready. Submit again to start it.');
+                    }}
+                  >
+                    Start a fresh checkout
+                  </Button>
+                </div>
+              </div>
+            )}
 
             <Button
               type="submit"

@@ -13,10 +13,11 @@ export default function CheckoutCancelPage() {
           <XCircle className="w-8 h-8 text-muted-foreground" />
         </div>
 
-        <h1 className="text-2xl font-bold text-foreground">Payment cancelled</h1>
+        <h1 className="text-2xl font-bold text-foreground">Checkout cancelled</h1>
         <p className="text-muted-foreground mt-2">
-          Your payment was cancelled and you have not been charged. Your cart is still saved
-          if you&apos;d like to try again.
+          You returned to the store before completing the hosted payment page.
+          Your order and payment status are shown in your account. If you
+          completed a payment, wait for the payment confirmation.
         </p>
 
         <div className="flex flex-col sm:flex-row gap-3 justify-center mt-6">
@@ -24,7 +25,7 @@ export default function CheckoutCancelPage() {
             <Link href="/checkout">Try again</Link>
           </Button>
           <Button size="lg" variant="outline" asChild>
-            <Link href="/cart">Back to cart</Link>
+            <Link href="/account/orders">View my orders</Link>
           </Button>
         </div>
       </div>
