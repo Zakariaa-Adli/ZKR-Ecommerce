@@ -1,4 +1,5 @@
 import { Resend } from 'resend';
+import { createStructuredLogger } from './structured-logger';
 
 const resend = process.env.RESEND_API_KEY
   ? new Resend(process.env.RESEND_API_KEY)
@@ -12,9 +13,20 @@ type EmailOptions = {
   replyTo?: string;
 };
 
+const emailLogger = createStructuredLogger({});
+
+function describeEmailFailure(error: unknown): string {
+  if (!error || typeof error !== 'object') return 'UnknownError';
+  const record = error as { name?: unknown; code?: unknown };
+  if (typeof record.code === 'string') return record.code;
+  if (typeof record.name === 'string') return record.name;
+  return 'UnknownError';
+}
+
+
 export async function sendEmail({ to, subject, html, text, replyTo }: EmailOptions) {
   if (!resend) {
-    console.warn('RESEND_API_KEY is missing. Email skipped.');
+    emailLogger.warn('email.not_configured', { provider: 'resend' });
     return { success: false, error: 'Email service not configured' };
   }
 
@@ -29,17 +41,16 @@ export async function sendEmail({ to, subject, html, text, replyTo }: EmailOptio
     });
 
     if (error) {
-      console.error('Email send error:', error);
+      emailLogger.error('email.send_failed', { provider: 'resend', errorCode: describeEmailFailure(error) });
       return { success: false, error };
     }
 
     return { success: true, data };
   } catch (error) {
-    console.error('Email send error:', error);
+    emailLogger.error('email.send_failed', { provider: 'resend', errorCode: describeEmailFailure(error) });
     return { success: false, error };
   }
 }
-
 export async function sendVerificationEmail(email: string, token: string) {
   const url = `${process.env.NEXT_PUBLIC_APP_URL}/verify-email?token=${token}`;
   

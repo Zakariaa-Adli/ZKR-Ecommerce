@@ -42,10 +42,59 @@ export type VerificationResult =
   | { ok: true }
   | { ok: false; reason: string };
 
+export type StripeModeConfigResult = {
+  ok: boolean;
+  expectedLivemode: boolean;
+  reason?: string;
+};
+
+/**
+ * Resolves the expected Stripe mode from an explicit setting. A live key or a
+ * contradictory setting is treated as misconfiguration: callers must fail
+ * closed and never guess from a key prefix.
+ */
+export function expectedStripeLivemodeWithConfig(
+  options: { env?: NodeJS.ProcessEnv } = {}
+): StripeModeConfigResult {
+  const env = options.env ?? process.env;
+  const rawMode = env.STRIPE_EXPECTED_MODE?.trim().toLowerCase();
+  const secretKey = env.STRIPE_SECRET_KEY;
+  const publishableKey = env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
+
+  let expectedLivemode: boolean;
+  if (rawMode === 'test') expectedLivemode = false;
+  else if (rawMode === 'live') expectedLivemode = true;
+  else {
+    return { ok: false, expectedLivemode: false, reason: 'STRIPE_EXPECTED_MODE_MISSING_OR_INVALID' };
+  }
+
+  const secretIsLive = secretKey?.startsWith('sk_live_') || secretKey?.startsWith('rk_live_');
+  const secretIsTest = secretKey?.startsWith('sk_test_') || secretKey?.startsWith('rk_test_');
+  const publishableIsLive = publishableKey?.startsWith('pk_live_') || publishableKey?.startsWith('rk_live_');
+  const publishableIsTest = publishableKey?.startsWith('pk_test_') || publishableKey?.startsWith('rk_test_');
+
+  if (secretKey && !secretIsLive && !secretIsTest) {
+    return { ok: false, expectedLivemode, reason: 'STRIPE_SECRET_KEY_MODE_UNKNOWN' };
+  }
+  if (publishableKey && !publishableIsLive && !publishableIsTest) {
+    return { ok: false, expectedLivemode, reason: 'STRIPE_PUBLISHABLE_KEY_MODE_UNKNOWN' };
+  }
+  if ((secretIsLive && !publishableIsLive) || (secretIsTest && !publishableIsTest)) {
+    return { ok: false, expectedLivemode, reason: 'STRIPE_KEY_MODE_MISMATCH' };
+  }
+  if (publishableIsLive !== expectedLivemode) {
+    return { ok: false, expectedLivemode, reason: 'STRIPE_MODE_SETTING_MISMATCH' };
+  }
+  return { ok: true, expectedLivemode };
+}
+
 export function expectedStripeLivemode(
   secretKey: string | undefined = process.env.STRIPE_SECRET_KEY
 ): boolean {
-  return typeof secretKey === 'string' && secretKey.startsWith('sk_live_');
+  return (
+    typeof secretKey === 'string' &&
+    (secretKey.startsWith('sk_live_') || secretKey.startsWith('rk_live_'))
+  );
 }
 
 /**
