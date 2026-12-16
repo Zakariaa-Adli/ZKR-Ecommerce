@@ -10,3 +10,4 @@
 - M8: offline/mock infrastructure and exact test-mode setup checklist prepared; real Stripe test-mode verification remains **BLOCKED BY EXTERNAL CREDENTIALS**.
 - Published implementation and operational documentation to `origin/master` (`3f2160b`).
 - Independent audit remediation Batch A: unified webhook/reconciliation PAID transaction, added nullable `InventoryReservation.consumedAt` migration, added opt-in real PostgreSQL integration suite (`966a13e`).
+- Independent audit remediation Batch B: serialized refund creation/apply with Order row locks, monotonic attachment and metadata webhook race handling, refund review propagation, and authenticated `adminRequestRefund` server action with `refunds:write` (`4dc4c8f`).

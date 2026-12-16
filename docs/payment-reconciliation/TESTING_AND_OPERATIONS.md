@@ -66,6 +66,8 @@ npm run test:payments:db
 
 Without those variables the suite reports tests as skipped. A skipped result is not PostgreSQL verification.
 
+Current integration coverage in `tests/payment-db.integration.test.ts` (all skipped without a disposable DB): DB-A PAID confirmation/rollback/idempotency, DB-B concurrent refund reservation, DB-C refund attachment monotonicity/conflict and webhook-before-attachment metadata race.
+
 ## Operational endpoints and secrets
 
 Set in untracked environment configuration:

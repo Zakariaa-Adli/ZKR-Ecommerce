@@ -201,3 +201,36 @@ Prepare real Stripe test-mode verification infrastructure/checklist without clai
 - `npm run test:recovery`: 3 passed.
 - `npm run test:payments:db`: 2 skipped (no disposable PostgreSQL URL; configured URL is Neon production and was not used).
 - Code commit: `966a13ed3546e8b9a195339ede3ca260e213bcec` (`fix(payments): unify PAID confirmation and add consumedAt migration`). Documentation follow-up commit records and pushes this result.
+
+## 2026-12-16 — Independent audit remediation Batch B
+
+### Findings verified
+
+- **F-02 confirmed:** refund validation read pending totals without a lock; concurrent different-key refunds could both pass.
+- **F-03 confirmed:** `attachStripeRefund` unconditionally reset status to PENDING and cleared `refundedAt`; webhook before attachment returned not found.
+- **F-04 confirmed:** `requestRefund` had no production route/server action or dedicated authorization permission.
+- **F-07 confirmed:** refund review outcomes flagged only the webhook event, not the local Refund/Order.
+
+### Implementation
+
+- `createPending` locks the Order row with `SELECT ... FOR UPDATE` before re-reading pending refunds and inserting; retries serialization/deadlock failures up to 3 attempts in `refund-repository.ts`.
+- `applyVerifiedRefund` locks the Order row before applying and re-reads; supports webhook-before-attachment using Stripe creation metadata `refundDbId` only after payment/amount/currency verification and conflict checks.
+- Added `decideRefundAttachment` in `refund-policy.ts`: conflicting Stripe IDs reject, terminal SUCCEEDED/FAILED/CANCELED states are never downgraded, attachment only fills provider IDs and terminal failure state.
+- Refund webhook review outcomes now return local refund/order IDs; `markEventNeedsReview` flags Refund with `NEEDS_REVIEW:<reason>` and Order `needsReview`.
+- Added dedicated `refunds:write` permission (MANAGER/ADMIN/SUPER_ADMIN), pure `executeAdminRefund`/validation in `admin-refund.ts`, and authenticated server action `adminRequestRefund` in `src/services/admin-refund.service.ts`. Actor identity comes from `requirePermission('refunds:write')`; authorization runs before validation and Stripe.
+- Added unit regressions in `tests/payment-m5.test.ts` (now 10 tests) and DB-C integration test for attachment monotonicity, conflicting IDs, and metadata attach race.
+
+### Files changed
+
+- `src/lib/refund-policy.ts`, `src/lib/refund-repository.ts`, `src/lib/refund-service.ts`
+- `src/lib/payment-webhook.ts`, `src/lib/payment-webhook-repository.ts`
+- `src/lib/permissions.ts`, `src/lib/admin-refund.ts`, `src/services/admin-refund.service.ts`
+- `tests/payment-m5.test.ts`, `tests/payment-db.integration.test.ts`
+
+### Validation
+
+- `npx tsc --noEmit`: PASS.
+- `npm run test:m5`: 10 passed.
+- `npm run test:m3`: 9 passed; `npm run test:m2`: 38 passed.
+- Real PostgreSQL integration tests remain not run (no disposable DB).
+- Code commit: `4dc4c8fa9d94385ec3ee9a8ceea803aee485fea2` (`fix(payments): serialize refunds and add authorized refund action`).

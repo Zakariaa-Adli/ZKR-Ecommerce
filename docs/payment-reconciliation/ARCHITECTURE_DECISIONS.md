@@ -77,3 +77,11 @@ This file records implementation decisions and reasons. Earlier decisions remain
 **Reason:** The audit found a runtime-only Prisma error (`consumedAt`) hidden by in-memory tests, and duplicated logic had already put both confirmation paths at risk. A single transaction owns attempt PAID transition, order PAID/CONFIRMED transition, reservation consumption, OrderTransition, outbox upsert and webhook event processed marking.
 
 **Supersedes:** Duplicate webhook confirmation implementation noted in the M3 implementation log.
+
+## ADR-012 — Refund row locking, monotonic attachment and dedicated permission (2026-12-16 remediation)
+
+**Decision:** Refund creation locks the Order row (`FOR UPDATE`) before validating pending/refunded totals and inserting. Refund apply also locks the Order row and re-reads. Attachment uses a pure monotonic decision: terminal states never downgrade, and conflicting Stripe refund IDs fail. Webhook-before-attachment may attach using verified Stripe metadata `refundDbId` only after matching local amount, currency, PaymentIntent and order, with no conflicting provider ID.
+
+**Reason:** Application-level pre-insert sums are not safe under concurrent PostgreSQL transactions, and delayed attachment must not erase a webhook-applied success.
+
+**Authorization:** Admin refunds use a dedicated `refunds:write` permission through `requirePermission` in a server action. The client cannot supply actor identity. Authorization runs before input validation and before Stripe.
