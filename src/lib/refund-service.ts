@@ -65,7 +65,7 @@ export type ApplyVerifiedRefundResult =
   | { status: 'already_applied'; fullRefund: boolean }
   | { status: 'failed_recorded' }
   | { status: 'ignored'; reason: string }
-  | { status: 'needs_review'; reason: string };
+  | { status: 'needs_review'; reason: string; refundId?: string; orderId?: string };
 export type RefundWebhookApplyResult =
   | ApplyVerifiedRefundResult
   | { status: 'not_found' };
@@ -158,7 +158,9 @@ export type RequestRefundResult =
         | 'MISSING_PAYMENT_INTENT'
         | 'IDEMPOTENCY_CONFLICT'
         | 'STRIPE_REFUND_FAILED'
-        | 'STRIPE_REFUND_UNCERTAIN';
+        | 'STRIPE_REFUND_UNCERTAIN'
+        | 'INVALID_INPUT'
+        | 'REFUND_FAILED';
       message: string;
     };
 
@@ -295,7 +297,13 @@ export const REFUND_WEBHOOK_EVENT_TYPES = new Set([
 export type RefundWebhookOutcome =
   | { status: 'processed'; reason?: string }
   | { status: 'already_processed'; reason?: string }
-  | { status: 'needs_review'; reason: string; diagnostics: Record<string, unknown> }
+  | {
+      status: 'needs_review';
+      reason: string;
+      diagnostics: Record<string, unknown>;
+      refundId?: string;
+      orderId?: string;
+    }
   | { status: 'ignored'; reason: string }
   | { status: 'retry'; error: unknown };
 
@@ -369,8 +377,12 @@ export async function processVerifiedRefundEvent(
     let failedRecorded = 0;
     let ignoredReason: string | null = null;
     let fullRefund = false;
-    let needsReview: { reason: string; diagnostics: Record<string, unknown> } | null =
-      null;
+    let needsReview: {
+      reason: string;
+      diagnostics: Record<string, unknown>;
+      refundId?: string;
+      orderId?: string;
+    } | null = null;
 
     for (const refundId of refundIds) {
       const stripeRefund = await deps.stripe.retrieveRefund(refundId);
@@ -390,16 +402,24 @@ export async function processVerifiedRefundEvent(
       });
 
       if (result.status === 'not_found') {
-        needsReview = {
-          reason: 'REFUND_NOT_FOUND_LOCALLY',
-          diagnostics: { eventId: event.id, refundId },
+        return {
+          status: 'retry',
+          error: Object.assign(new Error('REFUND_NOT_FOUND_LOCALLY'), {
+            name: 'RefundNotFoundRetryable',
+          }),
         };
-        break;
       }
       if (result.status === 'needs_review') {
         needsReview = {
           reason: result.reason,
-          diagnostics: { eventId: event.id, refundId },
+          diagnostics: {
+            eventId: event.id,
+            refundId,
+            ...(result.refundId ? { localRefundId: result.refundId } : {}),
+            ...(result.orderId ? { localOrderId: result.orderId } : {}),
+          },
+          refundId: result.refundId,
+          orderId: result.orderId,
         };
         break;
       }

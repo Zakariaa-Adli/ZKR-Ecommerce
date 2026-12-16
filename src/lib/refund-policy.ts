@@ -93,3 +93,47 @@ export function mapStripeRefundStatus(status: string | null | undefined):
   if (status === 'pending' || status === 'requires_action') return 'PENDING';
   return null;
 }
+
+export type RefundAttachmentDecision =
+  | { kind: 'keep'; reason: string }
+  | {
+      kind: 'attach';
+      status: 'PENDING' | 'FAILED' | 'CANCELED';
+      failureReason: string | null;
+    }
+  | { kind: 'conflict'; reason: 'REFUND_STRIPE_ID_CONFLICT' };
+
+/**
+ * Decides how a Stripe creation response should attach to a local refund.
+ * Terminal states are monotonic: a delayed attachment response must never
+ * change SUCCEEDED, FAILED or CANCELED back to PENDING.
+ */
+export function decideRefundAttachment(
+  existing: { status: string; stripeRefundId: string | null },
+  input: {
+    stripeRefundId: string;
+    stripeStatus: string;
+  }
+): RefundAttachmentDecision {
+  if (
+    existing.stripeRefundId &&
+    existing.stripeRefundId !== input.stripeRefundId
+  ) {
+    return { kind: 'conflict', reason: 'REFUND_STRIPE_ID_CONFLICT' };
+  }
+
+  if (existing.status !== 'PENDING') {
+    return { kind: 'keep', reason: 'REFUND_STATE_ALREADY_TERMINAL' };
+  }
+
+  const mapped = mapStripeRefundStatus(input.stripeStatus);
+  if (mapped === 'FAILED' || mapped === 'CANCELED') {
+    return {
+      kind: 'attach',
+      status: mapped,
+      failureReason: `STRIPE_REFUND_${(input.stripeStatus || 'unknown').toUpperCase().slice(0, 100)}`,
+    };
+  }
+
+  return { kind: 'attach', status: 'PENDING', failureReason: null };
+}

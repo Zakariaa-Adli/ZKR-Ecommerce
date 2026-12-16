@@ -1,5 +1,6 @@
 import prismaClient from './prisma';
 import {
+  decideRefundAttachment,
   moneyToMinorUnits,
   mapStripeRefundStatus,
   validateRefundAmount,
@@ -36,13 +37,62 @@ function isForeignKeyOrUnique(error: any): boolean {
   return error?.code === 'P2002' || error?.code === 'P2003';
 }
 
+function isRetryableTransactionError(error: any): boolean {
+  const code = String(error?.code ?? '');
+  const message = String(error?.message ?? '');
+  return (
+    code === 'P2034' ||
+    /\b(40001|40P01)\b/.test(message) ||
+    /deadlock detected|could not serialize/i.test(message)
+  );
+}
+
+async function wait(ms: number): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function runTransactionWithRetry<T>(
+  client: PrismaLike,
+  operation: (tx: any) => Promise<T>
+): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      return await client.$transaction(operation);
+    } catch (error) {
+      lastError = error;
+      if (!isRetryableTransactionError(error) || attempt === 3) throw error;
+      await wait(20 * attempt);
+    }
+  }
+  throw lastError;
+}
+
+/**
+ * Serializes all refund accounting for one order. PostgreSQL row locks are
+ * held until transaction end, so concurrent create/apply operations observe
+ * committed pending and refunded totals instead of a stale snapshot.
+ */
+async function lockOrderByNumber(tx: any, orderNumber: string): Promise<boolean> {
+  const rows = await tx.$queryRaw`
+    SELECT "id" FROM "orders" WHERE "orderNumber" = ${orderNumber} FOR UPDATE
+  `;
+  return Array.isArray(rows) && rows.length > 0;
+}
+
+async function lockOrderById(tx: any, orderId: string): Promise<void> {
+  await tx.$queryRaw`
+    SELECT "id" FROM "orders" WHERE "id" = ${orderId} FOR UPDATE
+  `;
+}
+
 export function createPrismaRefundRepository(
   client: PrismaLike = prismaClient
 ): RefundRepository {
   return {
     async createPending(input): Promise<CreatePendingRefundResult> {
       try {
-        return await client.$transaction(async (tx: any) => {
+        return await runTransactionWithRetry(client, async (tx: any) => {
           const existing = await tx.refund.findUnique({
             where: { idempotencyKey: input.idempotencyKey },
             include: { order: true },
@@ -70,6 +120,51 @@ export function createPrismaRefundRepository(
               existing: true,
               needsStripeCall:
                 existing.status === 'PENDING' && !existing.stripeRefundId,
+            };
+          }
+
+          const locked = await lockOrderByNumber(tx, input.orderNumber);
+          if (!locked) {
+            return {
+              ok: false as const,
+              code: 'ORDER_NOT_FOUND' as const,
+              message: 'Order not found.',
+            };
+          }
+
+          // Re-check after acquiring the order lock so a concurrent duplicate
+          // key returns the committed row instead of failing a unique check.
+          const afterLockExisting = await tx.refund.findUnique({
+            where: { idempotencyKey: input.idempotencyKey },
+            include: { order: true },
+          });
+          if (afterLockExisting) {
+            const sameCurrency =
+              !input.currency ||
+              afterLockExisting.currency.toUpperCase() ===
+                input.currency.toUpperCase();
+            if (
+              afterLockExisting.order.orderNumber !== input.orderNumber ||
+              afterLockExisting.amountMinor !== input.amountMinor ||
+              !sameCurrency
+            ) {
+              return {
+                ok: false as const,
+                code: 'IDEMPOTENCY_CONFLICT' as const,
+                message:
+                  'Idempotency key was already used for a different refund request.',
+              };
+            }
+            return {
+              ok: true as const,
+              refund: toRefundRecord(
+                afterLockExisting,
+                afterLockExisting.order.orderNumber
+              ),
+              existing: true,
+              needsStripeCall:
+                afterLockExisting.status === 'PENDING' &&
+                !afterLockExisting.stripeRefundId,
             };
           }
 
@@ -221,28 +316,53 @@ export function createPrismaRefundRepository(
     },
 
     async attachStripeRefund(input) {
-      return client.$transaction(async (tx: any) => {
+      return runTransactionWithRetry(client, async (tx: any) => {
+        const lockedRows = await tx.$queryRaw`
+          SELECT "id" FROM "refunds" WHERE "id" = ${input.refundId} FOR UPDATE
+        `;
+        if (!Array.isArray(lockedRows) || lockedRows.length === 0) {
+          throw new Error('REFUND_NOT_FOUND');
+        }
         const existing = await tx.refund.findUnique({
           where: { id: input.refundId },
           include: { order: true },
         });
         if (!existing) throw new Error('REFUND_NOT_FOUND');
-        const mapped = mapStripeRefundStatus(input.stripeStatus);
-        const terminalFailure =
-          mapped === 'FAILED' || mapped === 'CANCELED'
-            ? mapped
-            : null;
-        const updated = await tx.refund.update({
-          where: { id: input.refundId },
+
+        const decision = decideRefundAttachment(existing, {
+          stripeRefundId: input.stripeRefundId,
+          stripeStatus: input.stripeStatus,
+        });
+        if (decision.kind === 'conflict') {
+          throw new Error(decision.reason);
+        }
+        if (decision.kind === 'keep') {
+          return toRefundRecord(existing, existing.order.orderNumber);
+        }
+
+        const updatedResult = await tx.refund.updateMany({
+          where: {
+            id: input.refundId,
+            status: 'PENDING',
+            OR: [
+              { stripeRefundId: null },
+              { stripeRefundId: input.stripeRefundId },
+            ],
+          },
           data: {
             stripeRefundId: input.stripeRefundId,
             stripeChargeId: input.stripeChargeId,
-            status: terminalFailure ?? 'PENDING',
-            failureReason: terminalFailure
-              ? `STRIPE_REFUND_${input.stripeStatus.toUpperCase()}`
+            status: decision.status,
+            failureReason: decision.failureReason
+              ? decision.failureReason.slice(0, 300)
               : null,
-            refundedAt: null,
           },
+        });
+        if (updatedResult.count !== 1) {
+          throw new Error('REFUND_ATTACH_CONFLICT');
+        }
+        const updated = await tx.refund.findUniqueOrThrow({
+          where: { id: input.refundId },
         });
         return toRefundRecord(updated, existing.order.orderNumber);
       });
@@ -300,8 +420,8 @@ export function createPrismaRefundRepository(
         };
       }
 
-      return client.$transaction(async (tx: any) => {
-        const refund = await tx.refund.findUnique({
+      return runTransactionWithRetry(client, async (tx: any) => {
+        let refund = await tx.refund.findUnique({
           where: { stripeRefundId: stripeRefund.id },
           include: {
             order: {
@@ -309,9 +429,121 @@ export function createPrismaRefundRepository(
             },
           },
         });
-        if (!refund) return { status: 'not_found' } as const;
 
+        // Webhook delivery can arrive after Stripe created the refund but
+        // before the local attachment committed. Stripe creation metadata has
+        // our local refund id, so use it only if payment/amount/currency match
+        // and the local record has no conflicting Stripe refund id.
+        if (!refund && typeof stripeRefund.metadata?.refundDbId === 'string') {
+          const candidate = await tx.refund.findUnique({
+            where: { id: stripeRefund.metadata.refundDbId },
+            include: {
+              order: {
+                include: { user: { select: { email: true } } },
+              },
+            },
+          });
+          if (candidate) {
+            if (
+              candidate.stripeRefundId &&
+              candidate.stripeRefundId !== stripeRefund.id
+            ) {
+              return {
+                status: 'needs_review' as const,
+                reason: 'REFUND_STRIPE_ID_CONFLICT',
+                refundId: candidate.id,
+                orderId: candidate.orderId,
+              };
+            }
+            if (
+              candidate.paymentIntentId !== stripeRefund.payment_intent ||
+              candidate.amountMinor !== stripeRefund.amount ||
+              candidate.currency.toUpperCase() !==
+                String(stripeRefund.currency).toUpperCase() ||
+              candidate.order.paymentId !== candidate.paymentIntentId ||
+              String(candidate.order.currency).toUpperCase() !==
+                candidate.currency.toUpperCase()
+            ) {
+              return {
+                status: 'needs_review' as const,
+                reason: 'REFUND_VERIFICATION_MISMATCH',
+                refundId: candidate.id,
+                orderId: candidate.orderId,
+              };
+            }
+            const attached = await tx.refund.updateMany({
+              where: {
+                id: candidate.id,
+                OR: [
+                  { stripeRefundId: null },
+                  { stripeRefundId: stripeRefund.id },
+                ],
+              },
+              data: {
+                stripeRefundId: stripeRefund.id,
+                ...(stripeRefund.charge !== undefined
+                  ? {
+                      stripeChargeId:
+                        typeof stripeRefund.charge === 'string'
+                          ? stripeRefund.charge
+                          : null,
+                    }
+                  : {}),
+              },
+            });
+            if (attached.count !== 1) {
+              return {
+                status: 'needs_review' as const,
+                reason: 'REFUND_ATTACH_CONFLICT',
+                refundId: candidate.id,
+                orderId: candidate.orderId,
+              };
+            }
+            refund = await tx.refund.findUnique({
+              where: { id: candidate.id },
+              include: {
+                order: {
+                  include: { user: { select: { email: true } } },
+                },
+              },
+            });
+          }
+        }
+
+        if (!refund) {
+          return {
+            status: 'needs_review' as const,
+            reason: 'REFUND_NOT_FOUND_LOCALLY',
+          };
+        }
+
+        // Lock the order, then re-read refund/order so two concurrent apply
+        // transactions cannot both add to amountRefundedMinor.
+        await lockOrderById(tx, refund.orderId);
+        const lockedRefund = await tx.refund.findUnique({
+          where: { id: refund.id },
+          include: {
+            order: {
+              include: { user: { select: { email: true } } },
+            },
+          },
+        });
+        if (!lockedRefund) {
+          return {
+            status: 'needs_review' as const,
+            reason: 'REFUND_NOT_FOUND_LOCALLY',
+          };
+        }
+        refund = lockedRefund;
         const order = refund.order;
+        const review = (reason: string) =>
+          ({
+            status: 'needs_review' as const,
+            reason,
+            refundId: refund.id,
+            orderId: order.id,
+          }) as const;
+
         if (
           refund.paymentIntentId !== stripeRefund.payment_intent ||
           refund.amountMinor !== stripeRefund.amount ||
@@ -321,10 +553,7 @@ export function createPrismaRefundRepository(
           String(order.currency).toUpperCase() !==
             refund.currency.toUpperCase()
         ) {
-          return {
-            status: 'needs_review',
-            reason: 'REFUND_VERIFICATION_MISMATCH',
-          } as const;
+          return review('REFUND_VERIFICATION_MISMATCH');
         }
 
         if (mapped === 'PENDING') {
@@ -345,33 +574,21 @@ export function createPrismaRefundRepository(
             refund.status === 'FAILED' ||
             refund.status === 'CANCELED'
           ) {
-            return {
-              status: 'needs_review',
-              reason: 'REFUND_STATE_TERMINAL_CONFLICT',
-            } as const;
+            return review('REFUND_STATE_TERMINAL_CONFLICT');
           }
 
           const orderTotalMinor = moneyToMinorUnits(order.total);
           if (orderTotalMinor === null) {
-            return {
-              status: 'needs_review',
-              reason: 'ORDER_TOTAL_INVALID',
-            } as const;
+            return review('ORDER_TOTAL_INVALID');
           }
           const newRefunded = order.amountRefundedMinor + refund.amountMinor;
           if (newRefunded > orderTotalMinor) {
-            return {
-              status: 'needs_review',
-              reason: 'REFUND_EXCEEDS_ORDER_TOTAL',
-            } as const;
+            return review('REFUND_EXCEEDS_ORDER_TOTAL');
           }
           if (
             !['PAID', 'PARTIALLY_REFUNDED'].includes(order.paymentStatus)
           ) {
-            return {
-              status: 'needs_review',
-              reason: 'ORDER_NOT_REFUNDABLE_AT_APPLY',
-            } as const;
+            return review('ORDER_NOT_REFUNDABLE_AT_APPLY');
           }
 
           const fullRefund = newRefunded === orderTotalMinor;
@@ -384,10 +601,7 @@ export function createPrismaRefundRepository(
             },
           });
           if (refundUpdated.count !== 1) {
-            return {
-              status: 'needs_review',
-              reason: 'REFUND_CONCURRENT_UPDATE',
-            } as const;
+            return review('REFUND_CONCURRENT_UPDATE');
           }
 
           const newPaymentStatus = fullRefund
@@ -468,10 +682,7 @@ export function createPrismaRefundRepository(
           } as const;
         }
         if (refund.status === 'SUCCEEDED') {
-          return {
-            status: 'needs_review',
-            reason: 'REFUND_STATE_DOWNGRADE_BLOCKED',
-          } as const;
+          return review('REFUND_STATE_DOWNGRADE_BLOCKED');
         }
         const failedUpdated = await tx.refund.updateMany({
           where: { id: refund.id, status: { in: ['PENDING', 'FAILED', 'CANCELED'] } },
@@ -483,10 +694,7 @@ export function createPrismaRefundRepository(
           },
         });
         if (failedUpdated.count !== 1) {
-          return {
-            status: 'needs_review',
-            reason: 'REFUND_CONCURRENT_UPDATE',
-          } as const;
+          return review('REFUND_CONCURRENT_UPDATE');
         }
 
         await tx.orderTransition.create({

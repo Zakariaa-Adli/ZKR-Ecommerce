@@ -114,6 +114,7 @@ export interface PaymentWebhookRepository {
     now: Date;
     attemptId?: string | null;
     orderId?: string | null;
+    refundId?: string | null;
   }): Promise<void>;
   markEventRetry(input: {
     eventId: string;
@@ -350,6 +351,8 @@ export async function processStripeWebhook(
           reason: outcome.reason,
           diagnostics: outcome.diagnostics,
           now,
+          refundId: outcome.refundId,
+          orderId: outcome.orderId,
         });
         logger.warn('payment.refund_webhook_needs_review', {
           eventId: event.id,

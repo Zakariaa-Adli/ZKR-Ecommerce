@@ -22,6 +22,7 @@ export type Permission =
   | 'catalog:write'
   | 'orders:read'
   | 'orders:write'
+  | 'refunds:write'
   | 'customers:read'
   | 'users:manage'
   | 'roles:manage';
@@ -43,6 +44,7 @@ const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'catalog:write',
     'orders:read',
     'orders:write',
+    'refunds:write',
     'customers:read',
   ],
   ADMIN: [
@@ -52,6 +54,7 @@ const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'catalog:write',
     'orders:read',
     'orders:write',
+    'refunds:write',
     'customers:read',
     'users:manage',
   ],
@@ -62,6 +65,7 @@ const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'catalog:write',
     'orders:read',
     'orders:write',
+    'refunds:write',
     'customers:read',
     'users:manage',
     'roles:manage',

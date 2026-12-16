@@ -2,9 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  decideRefundAttachment,
   moneyToMinorUnits,
   validateRefundAmount,
 } from '../src/lib/refund-policy';
+import {
+  executeAdminRefund,
+  parseAdminRefundInput,
+} from '../src/lib/admin-refund';
+import { hasPermission } from '../src/lib/permissions';
 import {
   processVerifiedRefundEvent,
   requestRefund,
@@ -170,7 +176,12 @@ class MemoryRefundRepository implements RefundRepository {
     const refund = [...this.refunds.values()].find(
       (entry) => entry.stripeRefundId === stripeRefund.id
     );
-    if (!refund) return { status: 'not_found' as const };
+    if (!refund) {
+      return {
+        status: 'needs_review' as const,
+        reason: 'REFUND_NOT_FOUND_LOCALLY',
+      };
+    }
     if (
       refund.amountMinor !== stripeRefund.amount ||
       refund.currency !== stripeRefund.currency.toUpperCase() ||
@@ -179,6 +190,8 @@ class MemoryRefundRepository implements RefundRepository {
       return {
         status: 'needs_review' as const,
         reason: 'REFUND_VERIFICATION_MISMATCH',
+        refundId: refund.id,
+        orderId: refund.orderId,
       };
     }
     if (stripeRefund.status === 'pending') {
@@ -556,6 +569,172 @@ test('M5 charge.refunded verifies stored refunds and does not downgrade succeede
   assert.equal(downgrade.status, 'needs_review');
   assert.equal(downgrade.status === 'needs_review' && downgrade.reason, 'REFUND_STATE_DOWNGRADE_BLOCKED');
   assert.equal(repo.order.paymentStatus, 'REFUNDED');
+});
+
+test('M5 refund attachment decisions are monotonic and reject conflicting Stripe IDs', () => {
+  assert.deepEqual(
+    decideRefundAttachment(
+      { status: 'SUCCEEDED', stripeRefundId: 're_1' },
+      { stripeRefundId: 're_1', stripeStatus: 'pending' }
+    ),
+    { kind: 'keep', reason: 'REFUND_STATE_ALREADY_TERMINAL' }
+  );
+  assert.deepEqual(
+    decideRefundAttachment(
+      { status: 'FAILED', stripeRefundId: 're_1' },
+      { stripeRefundId: 're_1', stripeStatus: 'pending' }
+    ),
+    { kind: 'keep', reason: 'REFUND_STATE_ALREADY_TERMINAL' }
+  );
+  assert.deepEqual(
+    decideRefundAttachment(
+      { status: 'PENDING', stripeRefundId: 're_1' },
+      { stripeRefundId: 're_2', stripeStatus: 'pending' }
+    ),
+    { kind: 'conflict', reason: 'REFUND_STRIPE_ID_CONFLICT' }
+  );
+  assert.deepEqual(
+    decideRefundAttachment(
+      { status: 'PENDING', stripeRefundId: null },
+      { stripeRefundId: 're_3', stripeStatus: 'failed' }
+    ),
+    {
+      kind: 'attach',
+      status: 'FAILED',
+      failureReason: 'STRIPE_REFUND_FAILED',
+    }
+  );
+});
+
+test('M5 admin refund entrypoint enforces authorization before Stripe and validates input', async () => {
+  assert.equal(hasPermission('CUSTOMER', 'refunds:write'), false);
+  assert.equal(hasPermission('EMPLOYEE', 'refunds:write'), false);
+  assert.equal(hasPermission('MANAGER', 'refunds:write'), true);
+  assert.equal(hasPermission('ADMIN', 'refunds:write'), true);
+  assert.equal(hasPermission('SUPER_ADMIN', 'refunds:write'), true);
+
+  const repo = new MemoryRefundRepository();
+  const stripe = new MockRefundStripe();
+  let authorizeCalls = 0;
+  await assert.rejects(
+    executeAdminRefund(
+      {
+        authorize: async () => {
+          authorizeCalls += 1;
+          throw new Error('FORBIDDEN');
+        },
+        repository: repo,
+        stripe,
+        now: () => NOW,
+      },
+      {
+        orderNumber: 'ZKR-1',
+        amountMinor: 2000,
+        idempotencyKey: 'admin-denied',
+      }
+    ),
+    /FORBIDDEN/
+  );
+  assert.equal(authorizeCalls, 1);
+  assert.equal(stripe.created.length, 0);
+  assert.equal(repo.transitions.length, 0);
+
+  const invalid = await executeAdminRefund(
+    {
+      authorize: async () => ({ id: 'admin_server', role: 'ADMIN' }),
+      repository: repo,
+      stripe,
+      now: () => NOW,
+    },
+    {
+      orderNumber: 'ZKR-1',
+      amountMinor: 0,
+      idempotencyKey: 'admin-invalid',
+      actorUserId: 'spoofed',
+    }
+  );
+  assert.equal(invalid.ok, false);
+  if (!invalid.ok) assert.equal(invalid.code, 'INVALID_INPUT');
+  assert.equal(stripe.created.length, 0);
+  assert.equal(parseAdminRefundInput({ orderNumber: '../x', amountMinor: 1, idempotencyKey: 'k' }).ok, false);
+
+  const valid = await executeAdminRefund(
+    {
+      authorize: async () => ({ id: 'admin_server', role: 'ADMIN' }),
+      repository: repo,
+      stripe,
+      now: () => NOW,
+    },
+    {
+      orderNumber: 'ZKR-1',
+      amountMinor: 2000,
+      currency: 'usd',
+      reason: 'customer_request',
+      idempotencyKey: 'admin-valid',
+      actorUserId: 'spoofed',
+    }
+  );
+  assert.equal(valid.ok, true);
+  assert.equal(stripe.created.length, 1);
+  assert.equal(repo.transitions[0].actorUserId, 'admin_server');
+});
+
+test('M5 refund verification failure propagates local refund and order IDs to review', async () => {
+  const repo = new MemoryRefundRepository();
+  const stripe = new MockRefundStripe();
+  const { result, stripeRefund } = await createPendingRefundFixture(repo, stripe, 2000, 'review-propagate');
+  stripeRefund.status = 'succeeded';
+  stripeRefund.amount = 1000;
+  const captured: any[] = [];
+  const events = new Map<string, any>();
+  const webhookRepo: any = {
+    async recordEvent(input: any) {
+      const row = { id: 'row_1', ...input, status: 'RECEIVED', attempts: 0, leaseExpiresAt: null, nextAttemptAt: null, lastError: null, processedAt: null };
+      events.set(input.eventId, row);
+      return { event: row, created: true };
+    },
+    async claimEvent() {
+      const row = events.get('evt_review_propagate');
+      row.status = 'PROCESSING';
+      row.attempts += 1;
+      return row;
+    },
+    async markEventNeedsReview(input: any) {
+      captured.push(input);
+      events.get(input.eventId).status = 'NEEDS_REVIEW';
+    },
+    async markEventIgnored() {},
+    async markEventProcessed() {},
+    async markEventRetry() { return 'FAILED'; },
+  };
+  const webhookStripe: any = {
+    async verifyWebhook(rawBody: string) {
+      return JSON.parse(rawBody);
+    },
+  };
+  const outcome = await processStripeWebhook(
+    {
+      repository: webhookRepo,
+      stripe: webhookStripe,
+      refunds: { repository: repo, stripe, expectedLivemode: false },
+      expectedLivemode: false,
+      now: () => NOW,
+    },
+    {
+      rawBody: JSON.stringify({
+        id: 'evt_review_propagate',
+        type: 'refund.updated',
+        created: 1,
+        livemode: false,
+        data: { object: { id: stripeRefund.id } },
+      }),
+      signature: 'sig',
+    }
+  );
+  assert.equal(outcome.body.status, 'needs_review');
+  assert.equal(captured.length, 1);
+  assert.equal(captured[0].refundId, result.refund.id);
+  assert.equal(captured[0].orderId, 'order_1');
 });
 
 test('M5 webhook processor routes verified refund events through the inbox', async () => {

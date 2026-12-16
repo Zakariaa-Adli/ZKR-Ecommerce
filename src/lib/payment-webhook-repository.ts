@@ -203,6 +203,17 @@ export function createPrismaPaymentWebhookRepository(
             },
           });
         }
+        if (input.refundId) {
+          await tx.refund.updateMany({
+            where: {
+              id: input.refundId,
+              status: { in: ['PENDING', 'FAILED', 'CANCELED'] },
+            },
+            data: {
+              failureReason: `NEEDS_REVIEW:${input.reason}`.slice(0, 300),
+            },
+          });
+        }
         if (input.orderId) {
           await tx.order.updateMany({
             where: { id: input.orderId },

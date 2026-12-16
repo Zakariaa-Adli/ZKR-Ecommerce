@@ -250,3 +250,115 @@ test('DB-B: concurrent refund reservation cannot exceed refundable balance', { s
     await prisma.$disconnect();
   }
 });
+
+test('DB-C: refund attachment is monotonic and handles webhook before attachment', { skip }, async () => {
+  const prisma = makePrisma();
+  const { createPrismaRefundRepository } = await import('../src/lib/refund-repository');
+  let fixture: Awaited<ReturnType<typeof createPaidFixture>> | null = null;
+  try {
+    fixture = await createPaidFixture(prisma, 10000);
+    const paymentIntentId = `pi_audit_${fixture.run}`;
+    await prisma.order.update({
+      where: { id: fixture.order.id },
+      data: { paymentStatus: 'PAID', status: 'CONFIRMED', paymentId: paymentIntentId },
+    });
+    await prisma.paymentAttempt.update({
+      where: { id: fixture.attempt.id },
+      data: { status: 'PAID', stripePaymentIntentId: paymentIntentId, activeSlot: null },
+    });
+    const repo = createPrismaRefundRepository(prisma as any);
+    const created = await repo.createPending({
+      orderNumber: fixture.orderNumber,
+      amountMinor: 4000,
+      currency: 'USD',
+      reason: 'attach_race',
+      idempotencyKey: `attach-race-${fixture.run}`,
+      actorUserId: fixture.user.id,
+      actorRole: 'ADMIN',
+      now: NOW,
+    });
+    assert.equal(created.ok, true);
+    if (!created.ok) throw new Error('fixture refund missing');
+    const stripeRefund = {
+      id: `re_audit_${fixture.run}`,
+      status: 'succeeded',
+      amount: 4000,
+      currency: 'usd',
+      payment_intent: paymentIntentId,
+      charge: `ch_audit_${fixture.run}`,
+      livemode: false,
+      metadata: { refundDbId: created.refund.id },
+    };
+    await repo.attachStripeRefund({
+      refundId: created.refund.id,
+      stripeRefundId: stripeRefund.id,
+      stripeChargeId: stripeRefund.charge,
+      stripeStatus: 'pending',
+      now: NOW,
+    });
+    const applied = await repo.applyVerifiedRefund({
+      eventId: `evt_attach_${fixture.run}`,
+      stripeRefund,
+      expectedLivemode: false,
+      now: NOW,
+    });
+    assert.equal(applied.status, 'applied');
+    const delayed = await repo.attachStripeRefund({
+      refundId: created.refund.id,
+      stripeRefundId: stripeRefund.id,
+      stripeChargeId: stripeRefund.charge,
+      stripeStatus: 'pending',
+      now: NOW,
+    });
+    assert.equal(delayed.status, 'SUCCEEDED');
+    const row = await prisma.refund.findUniqueOrThrow({ where: { id: created.refund.id } });
+    assert.equal(row.status, 'SUCCEEDED');
+    assert.ok(row.refundedAt instanceof Date);
+    await assert.rejects(
+      repo.attachStripeRefund({
+        refundId: created.refund.id,
+        stripeRefundId: `re_other_${fixture.run}`,
+        stripeChargeId: null,
+        stripeStatus: 'pending',
+        now: NOW,
+      }),
+      /REFUND_STRIPE_ID_CONFLICT/
+    );
+
+    // Webhook before local attachment: Stripe metadata identifies the local
+    // refund while the provider id has not been stored yet.
+    const second = await repo.createPending({
+      orderNumber: fixture.orderNumber,
+      amountMinor: 4000,
+      currency: 'USD',
+      reason: 'metadata_attach',
+      idempotencyKey: `metadata-attach-${fixture.run}`,
+      actorUserId: fixture.user.id,
+      actorRole: 'ADMIN',
+      now: NOW,
+    });
+    assert.equal(second.ok, true);
+    if (!second.ok) throw new Error('second fixture refund missing');
+    const metadataApplied = await repo.applyVerifiedRefund({
+      eventId: `evt_meta_${fixture.run}`,
+      stripeRefund: {
+        id: `re_meta_${fixture.run}`,
+        status: 'succeeded',
+        amount: 4000,
+        currency: 'usd',
+        payment_intent: paymentIntentId,
+        charge: `ch_meta_${fixture.run}`,
+        livemode: false,
+        metadata: { refundDbId: second.refund.id },
+      },
+      expectedLivemode: false,
+      now: NOW,
+    });
+    assert.equal(metadataApplied.status, 'applied');
+    const updatedOrder = await prisma.order.findUniqueOrThrow({ where: { id: fixture.order.id } });
+    assert.equal(updatedOrder.amountRefundedMinor, 8000);
+  } finally {
+    if (fixture) await cleanupFixture(prisma, fixture);
+    await prisma.$disconnect();
+  }
+});
