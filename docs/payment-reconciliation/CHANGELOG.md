@@ -8,3 +8,4 @@
 - M6: bounded leased reconciliation worker, authoritative paid/expired/refund checks, outbox processing hook, alerts callback, secret-protected schedule fallback endpoint and additive lease migration (`c7d42de`).
 - M7: structured redacting logger, in-process rate limiter, secret-protected health/metrics/recovery endpoints and legacy webhook integration test opt-in gate (`717e4eb`).
 - M8: offline/mock infrastructure and exact test-mode setup checklist prepared; real Stripe test-mode verification remains **BLOCKED BY EXTERNAL CREDENTIALS**.
+- Published implementation and operational documentation to `origin/master` (`3f2160b`).

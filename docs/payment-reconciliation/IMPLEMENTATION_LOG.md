@@ -144,6 +144,18 @@ Provide structured logs, health/metrics, dead-letter visibility, safe recovery c
 - M7 4 passed; full focused matrix M1 10, M2 38, recovery 3, M3 9, M4 6, M5 7, M6 5, M7 4 all passed; `npm test` 62 passed; TypeScript/lint/Prisma validate passed.
 - Build not run (requires reachable build-time DB); no DB integration/browser/Stripe tests run.
 
+## 2026-12-16 — Documentation delivery and push
+
+### Objective
+
+Publish verified code and operational documentation.
+
+### Commit / push
+
+- Documentation commit `3f2160b docs(payments): record reconciliation implementation, operations and handoff`.
+- Fast-forward pushed commits `0bd397b`, `b408432`, `3eb7f28`, `c7d42de`, `717e4eb`, `3f2160b` to `origin/master`; remote was 0 behind / 6 ahead before push; no force push used.
+- User-owned `public/logo.png` deletion and `public/ZKR-Monochrome White.jpg` remain uncommitted and untouched.
+
 ## 2026-12-16 — M8 test-mode preparation and remaining blocker
 
 ### Objective

@@ -3,15 +3,15 @@
 ## Git
 
 - Branch: `master`
-- Local HEAD before push: `717e4eb` (implementation commits), followed by this documentation commit.
 - Remote: `https://github.com/Zakariaa-Adli/ZKR-Ecommerce.git`
-- Latest pushed commit: baseline `071d190d8cdc84ce6dc1b4a55afc9d0914b3d776` until this batch is pushed; push is performed after documentation verification.
+- Latest pushed commit: `3f2160b012ae4e83c59d0512bfd6c64617e98114` (`docs(payments): record reconciliation implementation, operations and handoff`); a state-update commit follows on top.
 - Commits created in this session:
   - `0bd397b` docs baseline structure
   - `b408432` M1/M2/M2.1 foundation and safety corrections
   - `3eb7f28` M3/M4/M5 webhook inbox, outbox, fulfillment policy and refunds
   - `c7d42de` M6 bounded reconciliation worker and scheduling endpoint
   - `717e4eb` M7 operational health, metrics and recovery controls
+  - `3f2160b` reconciliation implementation, operations and handoff documentation
 
 ## Uncommitted inherited user work
 
