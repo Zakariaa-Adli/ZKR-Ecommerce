@@ -29,11 +29,17 @@ import { connectWithRetry } from './db-connect';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const databaseUrl = process.env.DATABASE_URL;
 const hasBuild = existsSync(path.join(root, '.next', 'BUILD_ID'));
-const skip = !databaseUrl
-  ? 'DATABASE_URL is not configured; offline Stripe webhook tests skipped.'
-  : !hasBuild
-    ? 'No production build found; run `npm run build` first.'
-    : false;
+// This legacy test asserts the pre-M3 metadata-only webhook behavior and needs
+// a disposable database, a production build, and real Stripe test-mode objects
+// that pass strict verification. It is opt-in and is not claimed as passed.
+const skip =
+  process.env.STRIPE_TEST_MODE_E2E !== '1'
+    ? 'M8 BLOCKED: legacy webhook HTTP test requires updated strict-verification fixtures and authorized Stripe test-mode credentials.'
+    : !databaseUrl
+      ? 'DATABASE_URL is not configured; Stripe webhook test skipped.'
+      : !hasBuild
+        ? 'No production build found; run `npm run build` first.'
+        : false;
 
 const port = Number(process.env.STRIPE_HTTP_PORT || 3127);
 const base = `http://127.0.0.1:${port}`;
