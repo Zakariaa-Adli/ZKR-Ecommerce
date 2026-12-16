@@ -362,3 +362,237 @@ test('DB-C: refund attachment is monotonic and handles webhook before attachment
     await prisma.$disconnect();
   }
 });
+
+test('DB-D: outbox lease token fences stale workers and reclaims expired leases', { skip }, async () => {
+  const prisma = makePrisma();
+  const { createPrismaOutboxRepository } = await import('../src/lib/payment-outbox-repository');
+  let fixture: Awaited<ReturnType<typeof createPaidFixture>> | null = null;
+  let outboxId: string | null = null;
+  try {
+    fixture = await createPaidFixture(prisma);
+    const row = await prisma.outboxMessage.create({
+      data: {
+        orderId: fixture.order.id,
+        type: 'ORDER_CONFIRMED',
+        dedupeKey: `audit-outbox-${fixture.run}`,
+        recipientEmail: 'audit@example.invalid',
+        payload: { orderNumber: fixture.orderNumber, total: 100 },
+        status: 'PENDING',
+        nextAttemptAt: NOW,
+      },
+    });
+    outboxId = row.id;
+    const repo = createPrismaOutboxRepository(prisma as any);
+    const t1 = NOW;
+    const t2 = new Date(NOW.getTime() + 2000);
+    const firstClaim = await repo.claimDue({ now: t1, limit: 100, leaseMs: 1000 });
+    const claimed1 = firstClaim.find((message) => message.id === outboxId);
+    assert.ok(claimed1?.leaseToken, 'first worker receives a lease token');
+    const secondClaim = await repo.claimDue({ now: t1, limit: 100, leaseMs: 1000 });
+    assert.equal(
+      secondClaim.some((message) => message.id === outboxId),
+      false,
+      'unexpired lease is not claimed twice'
+    );
+    const thirdClaim = await repo.claimDue({ now: t2, limit: 100, leaseMs: 1000 });
+    const claimed2 = thirdClaim.find((message) => message.id === outboxId);
+    assert.ok(claimed2?.leaseToken, 'expired lease is reclaimed');
+    assert.notEqual(claimed2!.leaseToken, claimed1!.leaseToken);
+    assert.equal(
+      await repo.markSent(outboxId, claimed1!.leaseToken!, t2),
+      false,
+      'stale worker cannot mark sent'
+    );
+    assert.equal(
+      await repo.markFailed({
+        id: outboxId,
+        leaseToken: claimed1!.leaseToken!,
+        error: 'stale',
+        now: t2,
+        maxAttempts: 5,
+        baseDelayMs: 60_000,
+      }),
+      'STALE'
+    );
+    const mid = await prisma.outboxMessage.findUniqueOrThrow({ where: { id: outboxId } });
+    assert.equal(mid.status, 'PROCESSING');
+    assert.equal(mid.leaseToken, claimed2!.leaseToken);
+    assert.equal(mid.attempts, 2);
+    assert.equal(await repo.markSent(outboxId, claimed2!.leaseToken!, t2), true);
+    const finalRow = await prisma.outboxMessage.findUniqueOrThrow({ where: { id: outboxId } });
+    assert.equal(finalRow.status, 'SENT');
+    assert.equal(finalRow.leaseToken, null);
+  } finally {
+    if (outboxId) {
+      await prisma.outboxMessage.deleteMany({ where: { id: outboxId } });
+    }
+    if (fixture) await cleanupFixture(prisma, fixture);
+    await prisma.$disconnect();
+  }
+});
+
+test('DB-E: reconciliation leases renew, fence stale writers, and bounded requeue clears tokens', { skip }, async () => {
+  const prisma = makePrisma();
+  let fixture: Awaited<ReturnType<typeof createPaidFixture>> | null = null;
+  const runIds: string[] = [];
+  try {
+    const { createPrismaReconciliationRepository } = await import(
+      '../src/lib/reconciliation-repository'
+    );
+    const { createPrismaOperationalRepository } = await import(
+      '../src/lib/operational-repository'
+    );
+    fixture = await createPaidFixture(prisma);
+    const jobName = `audit-reconcile-${fixture.run}`;
+    const repo = createPrismaReconciliationRepository(prisma as any);
+    const t0 = NOW;
+    const leaseA = await repo.acquireLease({
+      jobName,
+      owner: 'worker-a',
+      now: t0,
+      leaseMs: 1000,
+    });
+    assert.ok(leaseA);
+    runIds.push(leaseA!.runId);
+    assert.equal(
+      await repo.acquireLease({ jobName, owner: 'worker-b', now: t0, leaseMs: 1000 }),
+      null
+    );
+    assert.equal(
+      await repo.renewLease({
+        runId: leaseA!.runId,
+        owner: 'worker-a',
+        now: new Date(t0.getTime() + 500),
+        leaseMs: 1000,
+      }),
+      true
+    );
+    assert.equal(
+      await repo.acquireLease({
+        jobName,
+        owner: 'worker-b',
+        now: new Date(t0.getTime() + 1000),
+        leaseMs: 1000,
+      }),
+      null,
+      'renewed lease is still held'
+    );
+    const tTakeover = new Date(t0.getTime() + 2000);
+    const leaseB = await repo.acquireLease({
+      jobName,
+      owner: 'worker-b',
+      now: tTakeover,
+      leaseMs: 1000,
+    });
+    assert.ok(leaseB);
+    runIds.push(leaseB!.runId);
+    assert.notEqual(leaseB!.runId, leaseA!.runId);
+    const expiredRun = await prisma.reconciliationRun.findUniqueOrThrow({
+      where: { id: leaseA!.runId },
+    });
+    assert.equal(expiredRun.status, 'FAILED');
+    assert.equal(
+      await repo.renewLease({
+        runId: leaseA!.runId,
+        owner: 'worker-a',
+        now: tTakeover,
+        leaseMs: 1000,
+      }),
+      false
+    );
+    assert.equal(
+      await repo.finishRun({
+        runId: leaseA!.runId,
+        owner: 'worker-a',
+        status: 'SUCCEEDED',
+        counts: {},
+        error: null,
+        now: tTakeover,
+      }),
+      false,
+      'stale worker cannot finish the new run'
+    );
+    const oldLease = { runId: leaseA!.runId, owner: 'worker-a', now: tTakeover };
+    assert.equal(
+      await repo.flagAttemptReview({
+        attemptId: fixture.attempt.id,
+        orderId: fixture.order.id,
+        reason: 'STALE_WRITER',
+        now: tTakeover,
+        lease: oldLease,
+      }),
+      false
+    );
+    assert.equal(
+      (await prisma.paymentAttempt.findUniqueOrThrow({ where: { id: fixture.attempt.id } }))
+        .needsReview,
+      false
+    );
+    const newLease = { runId: leaseB!.runId, owner: 'worker-b', now: tTakeover };
+    assert.equal(
+      await repo.flagAttemptReview({
+        attemptId: fixture.attempt.id,
+        orderId: fixture.order.id,
+        reason: 'CURRENT_WRITER',
+        now: tTakeover,
+        lease: newLease,
+      }),
+      true
+    );
+    assert.equal(
+      (await prisma.paymentAttempt.findUniqueOrThrow({ where: { id: fixture.attempt.id } }))
+        .needsReview,
+      true
+    );
+
+    for (const index of [1, 2]) {
+      await prisma.outboxMessage.create({
+        data: {
+          orderId: fixture.order.id,
+          type: `AUDIT_DEAD_${index}`,
+          dedupeKey: `audit-dead-${fixture.run}-${index}`,
+          status: 'DEAD_LETTER',
+          attempts: 5,
+          leaseToken: 'stale-token',
+          leaseExpiresAt: t0,
+          lastError: 'dead',
+          createdAt: new Date(0),
+        },
+      });
+    }
+    const operational = createPrismaOperationalRepository(prisma as any);
+    const requeued = await operational.requeueDeadLetterOutbox({
+      limit: 1,
+      now: tTakeover,
+    });
+    assert.equal(requeued, 1);
+    const rows = await prisma.outboxMessage.findMany({
+      where: { orderId: fixture.order.id, type: { startsWith: 'AUDIT_DEAD_' } },
+    });
+    assert.equal(rows.length, 2);
+    const pending = rows.filter((entry) => entry.status === 'PENDING');
+    assert.equal(pending.length, 1, 'requeue is bounded to the requested limit');
+    assert.equal(pending[0].attempts, 0);
+    assert.equal(pending[0].leaseToken, null);
+    assert.equal(pending[0].leaseExpiresAt, null);
+    assert.equal(pending[0].lastError, null);
+    assert.ok(pending[0].nextAttemptAt instanceof Date);
+    assert.equal(
+      await repo.finishRun({
+        runId: leaseB!.runId,
+        owner: 'worker-b',
+        status: 'SUCCEEDED',
+        counts: {},
+        error: null,
+        now: tTakeover,
+      }),
+      true
+    );
+  } finally {
+    if (fixture) await cleanupFixture(prisma, fixture);
+    if (runIds.length > 0) {
+      await prisma.reconciliationRun.deleteMany({ where: { id: { in: runIds } } });
+    }
+    await prisma.$disconnect();
+  }
+});

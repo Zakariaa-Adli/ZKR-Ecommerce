@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import prismaClient from './prisma';
 import type {
   OutboxRecord,
@@ -21,6 +22,7 @@ function toOutboxRecord(row: any): OutboxRecord {
         : null,
     status: row.status,
     attempts: row.attempts,
+    leaseToken: row.leaseToken ?? null,
   };
 }
 
@@ -51,6 +53,7 @@ export function createPrismaOutboxRepository(
 
       const claimed: OutboxRecord[] = [];
       for (const row of due) {
+        const leaseToken = randomUUID();
         const updated = await client.outboxMessage.updateMany({
           where: {
             id: row.id,
@@ -63,6 +66,7 @@ export function createPrismaOutboxRepository(
             status: 'PROCESSING',
             attempts: { increment: 1 },
             leaseExpiresAt: new Date(input.now.getTime() + input.leaseMs),
+            leaseToken,
           },
         });
         if (updated.count === 1) {
@@ -71,6 +75,7 @@ export function createPrismaOutboxRepository(
               ...row,
               status: 'PROCESSING',
               attempts: row.attempts + 1,
+              leaseToken,
             })
           );
         }
@@ -78,47 +83,70 @@ export function createPrismaOutboxRepository(
       return claimed;
     },
 
-    async markSent(id, now) {
-      await client.outboxMessage.updateMany({
-        where: { id },
+    async markSent(id, leaseToken, now) {
+      const updated = await client.outboxMessage.updateMany({
+        where: {
+          id,
+          status: 'PROCESSING',
+          leaseToken,
+        },
         data: {
           status: 'SENT',
           sentAt: now,
           leaseExpiresAt: null,
+          leaseToken: null,
           lastError: null,
         },
       });
+      return updated.count === 1;
     },
 
     async markFailed(input) {
       return client.$transaction(async (tx: any) => {
         const row = await tx.outboxMessage.findUnique({ where: { id: input.id } });
-        if (!row) return 'FAILED' as const;
+        if (
+          !row ||
+          row.status !== 'PROCESSING' ||
+          !input.leaseToken ||
+          row.leaseToken !== input.leaseToken
+        ) {
+          return 'STALE' as const;
+        }
         if (row.attempts >= input.maxAttempts) {
-          await tx.outboxMessage.updateMany({
-            where: { id: input.id },
+          const updated = await tx.outboxMessage.updateMany({
+            where: {
+              id: input.id,
+              status: 'PROCESSING',
+              leaseToken: input.leaseToken,
+            },
             data: {
               status: 'DEAD_LETTER',
               leaseExpiresAt: null,
+              leaseToken: null,
               lastError: input.error.slice(0, 300),
             },
           });
-          return 'DEAD_LETTER' as const;
+          return updated.count === 1 ? ('DEAD_LETTER' as const) : ('STALE' as const);
         }
         const delay = Math.min(
           60 * 60 * 1000,
           input.baseDelayMs * 2 ** Math.max(0, row.attempts - 1)
         );
-        await tx.outboxMessage.updateMany({
-          where: { id: input.id },
+        const updated = await tx.outboxMessage.updateMany({
+          where: {
+            id: input.id,
+            status: 'PROCESSING',
+            leaseToken: input.leaseToken,
+          },
           data: {
             status: 'FAILED',
             leaseExpiresAt: null,
+            leaseToken: null,
             nextAttemptAt: new Date(input.now.getTime() + delay),
             lastError: input.error.slice(0, 300),
           },
         });
-        return 'FAILED' as const;
+        return updated.count === 1 ? ('FAILED' as const) : ('STALE' as const);
       });
     },
   };

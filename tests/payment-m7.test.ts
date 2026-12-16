@@ -168,6 +168,52 @@ test('M7 operational snapshot reports health, degraded states and metrics withou
   assert.equal(down.status, 'unhealthy');
 });
 
+test('M7 real operational repository requeues only bounded selected rows and clears lease token', async () => {
+  let findArgs: any = null;
+  let updateArgs: any = null;
+  const tx = {
+    outboxMessage: {
+      async findMany(args: any) {
+        findArgs = args;
+        return [{ id: 'outbox_a' }, { id: 'outbox_b' }];
+      },
+      async updateMany(args: any) {
+        updateArgs = args;
+        return { count: 2 };
+      },
+    },
+  };
+  const client = {
+    async $transaction(fn: (trx: any) => Promise<number>) {
+      return fn(tx);
+    },
+  } as any;
+  const previousDatabaseUrl = process.env.DATABASE_URL;
+  process.env.DATABASE_URL =
+    'postgresql://user:pass@127.0.0.1:5432/db?connect_timeout=1';
+  try {
+    const mod: any = await import('../src/lib/operational-repository');
+    const createPrismaOperationalRepository =
+      mod.createPrismaOperationalRepository ??
+      mod.default?.createPrismaOperationalRepository;
+    const repo = createPrismaOperationalRepository(client);
+    const count = await repo.requeueDeadLetterOutbox({ limit: 2, now: NOW });
+    assert.equal(count, 2);
+  } finally {
+    if (previousDatabaseUrl === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = previousDatabaseUrl;
+  }
+  assert.equal(findArgs.take, 2);
+  assert.equal(findArgs.where.status, 'DEAD_LETTER');
+  assert.deepEqual(updateArgs.where.id.in, ['outbox_a', 'outbox_b']);
+  assert.equal(updateArgs.where.status, 'DEAD_LETTER');
+  assert.equal(updateArgs.data.status, 'PENDING');
+  assert.equal(updateArgs.data.attempts, 0);
+  assert.equal(updateArgs.data.leaseExpiresAt, null);
+  assert.equal(updateArgs.data.leaseToken, null);
+  assert.equal(updateArgs.data.nextAttemptAt, NOW);
+});
+
 test('M7 recovery requeues dead-letter outbox within bounds and validates IDs', async () => {
   let captured: any = null;
   const repo = {

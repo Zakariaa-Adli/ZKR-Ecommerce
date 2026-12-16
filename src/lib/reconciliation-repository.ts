@@ -72,6 +72,22 @@ function toRefundRecord(row: any): RefundRecord {
   };
 }
 
+async function holdsLease(
+  tx: any,
+  lease: { runId: string; owner: string; now: Date }
+): Promise<boolean> {
+  const row = await tx.reconciliationRun.findFirst({
+    where: {
+      id: lease.runId,
+      status: 'RUNNING',
+      leaseOwner: lease.owner,
+      leaseExpiresAt: { gt: lease.now },
+    },
+    select: { id: true },
+  });
+  return Boolean(row);
+}
+
 export function createPrismaReconciliationRepository(
   client: PrismaLike = prismaClient
 ): ReconciliationRepository {
@@ -116,9 +132,28 @@ export function createPrismaReconciliationRepository(
       }
     },
 
+    async renewLease(input) {
+      const updated = await client.reconciliationRun.updateMany({
+        where: {
+          id: input.runId,
+          status: 'RUNNING',
+          leaseOwner: input.owner,
+          leaseExpiresAt: { gt: input.now },
+        },
+        data: {
+          leaseExpiresAt: new Date(input.now.getTime() + input.leaseMs),
+        },
+      });
+      return updated.count === 1;
+    },
+
     async finishRun(input) {
-      await client.reconciliationRun.updateMany({
-        where: { id: input.runId, status: 'RUNNING' },
+      const updated = await client.reconciliationRun.updateMany({
+        where: {
+          id: input.runId,
+          status: 'RUNNING',
+          leaseOwner: input.owner,
+        },
         data: {
           status: input.status,
           finishedAt: input.now,
@@ -127,6 +162,7 @@ export function createPrismaReconciliationRepository(
           leaseExpiresAt: null,
         },
       });
+      return updated.count === 1;
     },
 
     async scanStaleAttempts(input) {
@@ -150,8 +186,9 @@ export function createPrismaReconciliationRepository(
     },
 
     async confirmPaid(input) {
-      return client.$transaction(async (tx: any) =>
-        confirmPaidInTransaction(tx, {
+      return client.$transaction(async (tx: any) => {
+        if (!(await holdsLease(tx, input.lease))) return 'lease_lost' as const;
+        return confirmPaidInTransaction(tx, {
           attemptId: input.attemptId,
           orderId: input.orderId,
           sessionId: input.sessionId,
@@ -159,12 +196,13 @@ export function createPrismaReconciliationRepository(
           source: 'reconciliation',
           reason: 'reconciliation_verified_stripe_session',
           now: input.now,
-        })
-      );
+        });
+      });
     },
 
     async releaseExpired(input) {
       return client.$transaction(async (tx: any) => {
+        if (!(await holdsLease(tx, input.lease))) return 'lease_lost' as const;
         const order = await tx.order.findUnique({
           where: { orderNumber: input.orderNumber },
         });
@@ -196,7 +234,8 @@ export function createPrismaReconciliationRepository(
     },
 
     async flagAttemptReview(input) {
-      await client.$transaction(async (tx: any) => {
+      return client.$transaction(async (tx: any) => {
+        if (!(await holdsLease(tx, input.lease))) return false;
         await tx.paymentAttempt.updateMany({
           where: { id: input.attemptId },
           data: {
@@ -212,6 +251,7 @@ export function createPrismaReconciliationRepository(
             needsReviewReason: input.reason.slice(0, 300),
           },
         });
+        return true;
       });
     },
 
@@ -229,11 +269,12 @@ export function createPrismaReconciliationRepository(
     },
 
     async markRefundReview(input) {
-      await client.$transaction(async (tx: any) => {
+      return client.$transaction(async (tx: any) => {
+        if (!(await holdsLease(tx, input.lease))) return false;
         const refund = await tx.refund.findUnique({
           where: { id: input.refundId },
         });
-        if (!refund) return;
+        if (!refund) return true;
         await tx.refund.updateMany({
           where: { id: refund.id },
           data: {
@@ -247,10 +288,21 @@ export function createPrismaReconciliationRepository(
             needsReviewReason: input.reason.slice(0, 300),
           },
         });
+        return true;
       });
     },
 
-    async releaseExpiredWebhookLeases(now) {
+    async releaseExpiredWebhookLeases(now, lease) {
+      const row = await client.reconciliationRun.findFirst({
+        where: {
+          id: lease.runId,
+          status: 'RUNNING',
+          leaseOwner: lease.owner,
+          leaseExpiresAt: { gt: lease.now },
+        },
+        select: { id: true },
+      });
+      if (!row) return 0;
       const result = await client.webhookEvent.updateMany({
         where: {
           status: 'PROCESSING',
@@ -284,6 +336,7 @@ export function createPrismaReconciliationRepository(
 
     async flagLocalInconsistencies(input) {
       return client.$transaction(async (tx: any) => {
+        if (!(await holdsLease(tx, input.lease))) return 0;
         let flagged = 0;
         const paidOrders = await tx.order.findMany({
           where: {

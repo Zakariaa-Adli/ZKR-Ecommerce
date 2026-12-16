@@ -494,6 +494,7 @@ model OutboxMessage {
   attempts       Int                 @default(0)
   nextAttemptAt  DateTime?
   leaseExpiresAt DateTime?
+  leaseToken     String?
   lastError      String?
   sentAt         DateTime?
   createdAt      DateTime            @default(now())

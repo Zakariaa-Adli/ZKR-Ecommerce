@@ -103,21 +103,36 @@ export function createPrismaOperationalRepository(
       limit: number;
       now: Date;
     }): Promise<number> {
-      const result = await client.outboxMessage.updateMany({
-        where: {
-          status: 'DEAD_LETTER',
-          ...(input.id ? { id: input.id } : {}),
-        },
-        data: {
-          status: 'PENDING',
-          attempts: 0,
-          nextAttemptAt: input.now,
-          leaseExpiresAt: null,
-          lastError: null,
-          sentAt: null,
-        },
+      const limit = Math.max(1, Math.min(100, Math.floor(input.limit || 1)));
+      return client.$transaction(async (tx: any) => {
+        const candidates = await tx.outboxMessage.findMany({
+          where: {
+            status: 'DEAD_LETTER',
+            ...(input.id ? { id: input.id } : {}),
+          },
+          select: { id: true },
+          orderBy: [{ createdAt: 'asc' }],
+          take: limit,
+        });
+        const ids = candidates.map((row: { id: string }) => row.id);
+        if (ids.length === 0) return 0;
+        const result = await tx.outboxMessage.updateMany({
+          where: {
+            id: { in: ids },
+            status: 'DEAD_LETTER',
+          },
+          data: {
+            status: 'PENDING',
+            attempts: 0,
+            nextAttemptAt: input.now,
+            leaseExpiresAt: null,
+            leaseToken: null,
+            lastError: null,
+            sentAt: null,
+          },
+        });
+        return result.count;
       });
-      return result.count;
     },
   };
 }

@@ -97,15 +97,24 @@ class MemoryReconciliationRepository implements ReconciliationRepository {
   webhookSummary = { deadLetter: 0, failed: 0, needsReview: 0, staleProcessing: 0 };
   localInconsistencies = 0;
   finished: any[] = [];
+  renewCalls = 0;
+  renewAllowed = true;
+  finishAllowed = true;
 
   async acquireLease() {
     if (this.active) return null;
     this.active = true;
     return { runId: 'run_1' };
   }
+  async renewLease() {
+    this.renewCalls += 1;
+    return this.renewAllowed;
+  }
   async finishRun(input: any) {
+    if (!this.finishAllowed) return false;
     this.finished.push(input);
     this.active = false;
+    return true;
   }
   async scanStaleAttempts() {
     return this.attempts.filter((attempt) =>
@@ -136,6 +145,7 @@ class MemoryReconciliationRepository implements ReconciliationRepository {
     this.flaggedAttempts.push(input);
     const attempt = this.attempts.find((entry) => entry.id === input.attemptId);
     if (attempt) attempt.needsReview = true;
+    return true;
   }
   async scanPendingRefunds() {
     return this.pendingRefunds.filter((refund) => refund.status === 'PENDING');
@@ -144,6 +154,7 @@ class MemoryReconciliationRepository implements ReconciliationRepository {
     this.flaggedRefunds.push(input);
     const refund = this.pendingRefunds.find((entry) => entry.id === input.refundId);
     if (refund) refund.failureReason = `NEEDS_REVIEW:${input.reason}`;
+    return true;
   }
   async releaseExpiredWebhookLeases() {
     return this.webhookLeaseExpired;
@@ -251,6 +262,8 @@ test('M6 reconciliation confirms a verified paid session once and releases its l
   assert.equal(repo.released.length, 0);
   assert.equal(repo.finished.length, 1);
   assert.equal(repo.finished[0].status, 'SUCCEEDED');
+  assert.equal(repo.finished[0].owner.length > 0, true);
+  assert.ok(repo.renewCalls >= 2);
   assert.equal(repo.active, false);
 
   const second = await runReconciliation(deps);
@@ -443,6 +456,47 @@ test('M6 reconciliation applies pending refunds by Stripe ID, flags missing IDs,
   assert.equal(alerts.length, 1);
   assert.equal(alerts[0].code, 'PAYMENT_RECONCILIATION_ATTENTION');
   assert.equal(alerts[0].data.outboxDeadLettered, 0);
+});
+
+test('M6 reconciliation stops and fences mutations when its lease is lost', async () => {
+  const repo = new MemoryReconciliationRepository();
+  repo.attempts = [attemptFixture()];
+  repo.renewAllowed = false;
+  const stripe = new MockReconciliationStripe();
+  stripe.sessions.set('cs_test_1', sessionFixture());
+  stripe.intents.set('pi_test_1', piFixture());
+
+  const result = await runReconciliation({
+    repository: repo,
+    stripe,
+    refunds: { repository: new StubRefundRepository(), stripe: new StubRefundStripe() },
+    processOutbox: async () => outboxResult(),
+    expectedLivemode: false,
+    now: () => NOW,
+  });
+  assert.equal(result.status, 'FAILED');
+  assert.equal(result.counts.paidConfirmed, 0);
+  assert.equal(repo.confirmed.length, 0);
+  assert.equal(repo.flaggedAttempts.length, 0);
+  assert.equal(stripe.sessionCalls, 0);
+  assert.equal(repo.finished.length, 1);
+  assert.equal(repo.finished[0].status, 'FAILED');
+});
+
+test('M6 reconciliation stale finish cannot overwrite a newer lease', async () => {
+  const repo = new MemoryReconciliationRepository();
+  repo.finishAllowed = false;
+  const result = await runReconciliation({
+    repository: repo,
+    stripe: new MockReconciliationStripe(),
+    refunds: { repository: new StubRefundRepository(), stripe: new StubRefundStripe() },
+    processOutbox: async () => outboxResult(),
+    expectedLivemode: false,
+    now: () => NOW,
+  });
+  assert.equal(result.status, 'SUCCEEDED');
+  assert.equal(repo.finished.length, 0);
+  assert.equal(repo.active, true);
 });
 
 test('M6 operational secret verification fails closed and supports bearer tokens', () => {

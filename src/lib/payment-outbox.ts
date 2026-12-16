@@ -9,6 +9,7 @@ export type OutboxRecord = {
   payload: Record<string, unknown> | null;
   status: string;
   attempts: number;
+  leaseToken?: string | null;
 };
 
 export interface PaymentOutboxRepository {
@@ -17,14 +18,15 @@ export interface PaymentOutboxRepository {
     limit: number;
     leaseMs: number;
   }): Promise<OutboxRecord[]>;
-  markSent(id: string, now: Date): Promise<void>;
+  markSent(id: string, leaseToken: string, now: Date): Promise<boolean>;
   markFailed(input: {
     id: string;
+    leaseToken: string;
     error: string;
     now: Date;
     maxAttempts: number;
     baseDelayMs: number;
-  }): Promise<'FAILED' | 'DEAD_LETTER'>;
+  }): Promise<'FAILED' | 'DEAD_LETTER' | 'STALE'>;
 }
 
 export type OutboxMessageSender = (
@@ -87,8 +89,17 @@ export async function processDueOutboxMessages(
       };
     }
 
+    const leaseToken = message.leaseToken ?? '';
     if (outcome.success) {
-      await repository.markSent(message.id, now);
+      const marked = await repository.markSent(message.id, leaseToken, now);
+      if (!marked) {
+        logger.warn('payment.outbox_stale_completion', {
+          outboxId: message.id,
+          orderId: message.orderId,
+          outcome: 'sent',
+        });
+        continue;
+      }
       result.sent += 1;
       logger.info('payment.outbox_sent', {
         outboxId: message.id,
@@ -100,11 +111,20 @@ export async function processDueOutboxMessages(
 
     const status = await repository.markFailed({
       id: message.id,
+      leaseToken,
       error: (outcome.error || 'send_failed').slice(0, 300),
       now,
       maxAttempts,
       baseDelayMs,
     });
+    if (status === 'STALE') {
+      logger.warn('payment.outbox_stale_completion', {
+        outboxId: message.id,
+        orderId: message.orderId,
+        outcome: 'failed',
+      });
+      continue;
+    }
     result.failed += 1;
     if (status === 'DEAD_LETTER') result.deadLettered += 1;
     logger.warn('payment.outbox_failed', {

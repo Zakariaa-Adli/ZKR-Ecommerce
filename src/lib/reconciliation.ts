@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { CheckoutLogger, StripeCheckoutSession } from './checkout-types';
 import {
   classifyStripeCreationFailure,
@@ -25,6 +26,12 @@ export type ReconciliationAttempt = WebhookAttemptRecord & {
   updatedAt: Date;
 };
 
+export type ReconciliationLeaseContext = {
+  runId: string;
+  owner: string;
+  now: Date;
+};
+
 export type ReconciliationRepository = {
   acquireLease(input: {
     jobName: string;
@@ -32,13 +39,20 @@ export type ReconciliationRepository = {
     now: Date;
     leaseMs: number;
   }): Promise<{ runId: string } | null>;
+  renewLease(input: {
+    runId: string;
+    owner: string;
+    now: Date;
+    leaseMs: number;
+  }): Promise<boolean>;
   finishRun(input: {
     runId: string;
+    owner: string;
     status: 'SUCCEEDED' | 'FAILED' | 'PARTIAL';
     counts: Record<string, unknown>;
     error: string | null;
     now: Date;
-  }): Promise<void>;
+  }): Promise<boolean>;
   scanStaleAttempts(input: {
     olderThan: Date;
     limit: number;
@@ -49,19 +63,22 @@ export type ReconciliationRepository = {
     sessionId: string;
     paymentIntentId: string;
     now: Date;
-  }): Promise<'confirmed' | 'already_confirmed' | 'conflict'>;
+    lease: ReconciliationLeaseContext;
+  }): Promise<'confirmed' | 'already_confirmed' | 'conflict' | 'lease_lost'>;
   releaseExpired(input: {
     orderNumber: string;
     attemptStatus: 'EXPIRED' | 'FAILED';
     failureCode: string;
     now: Date;
-  }): Promise<'released' | 'already_closed' | 'already_paid' | 'not_found'>;
+    lease: ReconciliationLeaseContext;
+  }): Promise<'released' | 'already_closed' | 'already_paid' | 'not_found' | 'lease_lost'>;
   flagAttemptReview(input: {
     attemptId: string;
     orderId: string;
     reason: string;
     now: Date;
-  }): Promise<void>;
+    lease: ReconciliationLeaseContext;
+  }): Promise<boolean>;
   scanPendingRefunds(input: {
     olderThan: Date;
     limit: number;
@@ -70,8 +87,12 @@ export type ReconciliationRepository = {
     refundId: string;
     reason: string;
     now: Date;
-  }): Promise<void>;
-  releaseExpiredWebhookLeases(now: Date): Promise<number>;
+    lease: ReconciliationLeaseContext;
+  }): Promise<boolean>;
+  releaseExpiredWebhookLeases(
+    now: Date,
+    lease: ReconciliationLeaseContext
+  ): Promise<number>;
   countWebhookSummary(now: Date): Promise<{
     deadLetter: number;
     failed: number;
@@ -81,6 +102,7 @@ export type ReconciliationRepository = {
   flagLocalInconsistencies(input: {
     limit: number;
     now: Date;
+    lease: ReconciliationLeaseContext;
   }): Promise<number>;
 };
 
@@ -150,6 +172,13 @@ const noopLogger: CheckoutLogger = {
   error() {},
 };
 
+class LeaseLostError extends Error {
+  constructor() {
+    super('RECONCILIATION_LEASE_LOST');
+    this.name = 'ReconciliationLeaseLost';
+  }
+}
+
 function errorCode(error: unknown): string {
   if (!error || typeof error !== 'object') return 'UnknownError';
   const record = error as { code?: unknown; name?: unknown };
@@ -197,7 +226,7 @@ export async function runReconciliation(
   const now = options.now ?? clock();
   const jobName = deps.jobName ?? 'payment-reconciliation';
   const leaseMs = deps.leaseMs ?? 5 * 60 * 1000;
-  const owner = deps.owner ?? `worker-${now.getTime()}`;
+  const owner = deps.owner ?? `worker-${randomUUID()}`;
   const expectedLivemode = deps.expectedLivemode ?? expectedStripeLivemode();
   const attemptsLimit = clampLimit(deps.limits?.attempts, 25, 100);
   const refundsLimit = clampLimit(deps.limits?.refunds, 25, 100);
@@ -227,8 +256,68 @@ export async function runReconciliation(
   const counts = emptyCounts();
   let runStatus: 'SUCCEEDED' | 'FAILED' | 'PARTIAL' = 'SUCCEEDED';
   let runError: string | null = null;
+  let heartbeatLost = false;
+  const leaseContext = (): ReconciliationLeaseContext => ({
+    runId: lease.runId,
+    owner,
+    now: clock(),
+  });
+  const heartbeat = setInterval(() => {
+    deps.repository
+      .renewLease({
+        runId: lease.runId,
+        owner,
+        now: clock(),
+        leaseMs,
+      })
+      .then((ok) => {
+        if (!ok) heartbeatLost = true;
+      })
+      .catch(() => {
+        heartbeatLost = true;
+      });
+  }, Math.max(50, Math.floor(leaseMs / 3)));
+
+  const ensureLease = async () => {
+    if (heartbeatLost) throw new LeaseLostError();
+    const ok = await deps.repository.renewLease({
+      runId: lease.runId,
+      owner,
+      now: clock(),
+      leaseMs,
+    });
+    if (!ok) throw new LeaseLostError();
+  };
+
+  const flagAttemptReview = async (input: {
+    attemptId: string;
+    orderId: string;
+    reason: string;
+    now: Date;
+  }) => {
+    await ensureLease();
+    const ok = await deps.repository.flagAttemptReview({
+      ...input,
+      lease: leaseContext(),
+    });
+    if (!ok) throw new LeaseLostError();
+  };
+
+  const markRefundReview = async (input: {
+    refundId: string;
+    reason: string;
+    now: Date;
+  }) => {
+    await ensureLease();
+    const ok = await deps.repository.markRefundReview({
+      ...input,
+      lease: leaseContext(),
+    });
+    if (!ok) throw new LeaseLostError();
+  };
 
   try {
+    await ensureLease();
     // 1) Stale CREATING/OPEN attempts: verify authoritative Stripe state.
     const attempts = await deps.repository.scanStaleAttempts({
       olderThan: staleAttemptCutoff,
@@ -237,13 +326,14 @@ export async function runReconciliation(
     counts.attemptsScanned = attempts.length;
 
     for (const attempt of attempts) {
+      await ensureLease();
       if (attempt.needsReview) {
         counts.attemptsNeedsReview += 1;
         continue;
       }
 
       if (!attempt.stripeSessionId) {
-        await deps.repository.flagAttemptReview({
+        await flagAttemptReview({
           attemptId: attempt.id,
           orderId: attempt.orderId,
           reason: 'STALE_CREATING_WITHOUT_SESSION',
@@ -264,7 +354,7 @@ export async function runReconciliation(
           expectedLivemode,
         });
         if (!association.ok) {
-          await deps.repository.flagAttemptReview({
+          await flagAttemptReview({
             attemptId: attempt.id,
             orderId: attempt.orderId,
             reason: `RECONCILE_${association.reason}`.slice(0, 300),
@@ -299,7 +389,7 @@ export async function runReconciliation(
             const reason = verification.ok
               ? 'PAYMENT_INTENT_ID_MISSING'
               : verification.reason;
-            await deps.repository.flagAttemptReview({
+            await flagAttemptReview({
               attemptId: attempt.id,
               orderId: attempt.orderId,
               reason: `RECONCILE_PAYMENT_${reason}`.slice(0, 300),
@@ -315,11 +405,13 @@ export async function runReconciliation(
             sessionId: session.id,
             paymentIntentId: piId,
             now,
+            lease: leaseContext(),
           });
+          if (confirmed === 'lease_lost') throw new LeaseLostError();
           if (confirmed === 'confirmed') counts.paidConfirmed += 1;
           else if (confirmed === 'already_confirmed') counts.alreadyConfirmed += 1;
           else {
-            await deps.repository.flagAttemptReview({
+            await flagAttemptReview({
               attemptId: attempt.id,
               orderId: attempt.orderId,
               reason: 'RECONCILE_PAYMENT_TRANSITION_CONFLICT',
@@ -339,7 +431,9 @@ export async function runReconciliation(
             attemptStatus: 'EXPIRED',
             failureCode: 'RECONCILED_SESSION_EXPIRED',
             now,
+            lease: leaseContext(),
           });
+          if (release === 'lease_lost') throw new LeaseLostError();
           if (release === 'released') counts.expiredReleased += 1;
           else if (release === 'already_closed') counts.attemptsAlreadyClosed += 1;
           else if (release === 'already_paid') counts.attemptsPending += 1;
@@ -348,7 +442,7 @@ export async function runReconciliation(
         }
 
         if (session.payment_status === 'paid') {
-          await deps.repository.flagAttemptReview({
+          await flagAttemptReview({
             attemptId: attempt.id,
             orderId: attempt.orderId,
             reason: 'PAID_SESSION_NOT_COMPLETE',
@@ -360,13 +454,14 @@ export async function runReconciliation(
 
         counts.attemptsPending += 1;
       } catch (error) {
+        if (error instanceof LeaseLostError) throw error;
         const classification = classifyStripeCreationFailure(error);
         if (
           classification.kind === 'definitive' ||
           classification.kind === 'review'
         ) {
           const safe = sanitizeStripeFailure(error);
-          await deps.repository.flagAttemptReview({
+          await flagAttemptReview({
             attemptId: attempt.id,
             orderId: attempt.orderId,
             reason: `RECONCILE_RETRIEVE_${classification.code}`.slice(0, 300),
@@ -399,8 +494,9 @@ export async function runReconciliation(
     counts.refundsScanned = pendingRefunds.length;
 
     for (const refund of pendingRefunds) {
+      await ensureLease();
       if (!refund.stripeRefundId) {
-        await deps.repository.markRefundReview({
+        await markRefundReview({
           refundId: refund.id,
           reason: 'REFUND_CREATION_STALE_NO_STRIPE_ID',
           now,
@@ -418,7 +514,7 @@ export async function runReconciliation(
           stripeRefund.livemode !== null &&
           stripeRefund.livemode !== expectedLivemode
         ) {
-          await deps.repository.markRefundReview({
+          await markRefundReview({
             refundId: refund.id,
             reason: 'REFUND_LIVEMODE_MISMATCH',
             now,
@@ -442,7 +538,7 @@ export async function runReconciliation(
         } else if (applied.status === 'ignored') {
           counts.refundsPending += 1;
         } else {
-          await deps.repository.markRefundReview({
+          await markRefundReview({
             refundId: refund.id,
             reason:
               applied.status === 'needs_review'
@@ -453,12 +549,13 @@ export async function runReconciliation(
           counts.refundsNeedsReview += 1;
         }
       } catch (error) {
+        if (error instanceof LeaseLostError) throw error;
         const classification = classifyStripeCreationFailure(error);
         if (
           classification.kind === 'definitive' ||
           classification.kind === 'review'
         ) {
-          await deps.repository.markRefundReview({
+          await markRefundReview({
             refundId: refund.id,
             reason: `REFUND_RETRIEVE_${classification.code}`.slice(0, 300),
             now,
@@ -476,8 +573,9 @@ export async function runReconciliation(
     }
 
     // 3) Stuck webhook leases and visibility counts.
+    await ensureLease();
     counts.webhookLeaseExpired =
-      await deps.repository.releaseExpiredWebhookLeases(now);
+      await deps.repository.releaseExpiredWebhookLeases(now, leaseContext());
     const webhookSummary = await deps.repository.countWebhookSummary(now);
     counts.webhooksDeadLetter = webhookSummary.deadLetter;
     counts.webhooksFailed = webhookSummary.failed;
@@ -485,13 +583,16 @@ export async function runReconciliation(
     counts.webhooksStaleProcessing = webhookSummary.staleProcessing;
 
     // 4) Outbox delivery runs in bounded batches.
+    await ensureLease();
     counts.outbox = await deps.processOutbox(now);
+    await ensureLease();
 
     // 5) Local relational inconsistencies are flagged, never auto-corrected.
     counts.localInconsistenciesFlagged =
       await deps.repository.flagLocalInconsistencies({
         limit: 25,
         now,
+        lease: leaseContext(),
       });
 
     if (
@@ -531,14 +632,21 @@ export async function runReconciliation(
       errorCode: errorCode(error),
     });
   } finally {
+    clearInterval(heartbeat);
     try {
-      await deps.repository.finishRun({
+      const finished = await deps.repository.finishRun({
         runId: lease.runId,
+        owner,
         status: runStatus,
         counts: counts as unknown as Record<string, unknown>,
         error: runError,
         now: clock(),
       });
+      if (finished === false) {
+        logger.warn('payment.reconciliation_finish_stale', {
+          runId: lease.runId,
+        });
+      }
     } catch (error) {
       logger.error('payment.reconciliation_finish_failed', {
         runId: lease.runId,

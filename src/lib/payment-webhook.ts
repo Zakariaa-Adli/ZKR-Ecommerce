@@ -717,11 +717,19 @@ export async function processStripeWebhook(
         };
       }
 
+      const authoritativeExpired = session.status === 'expired';
+      const authoritativeAsyncFailure =
+        event.type === 'checkout.session.async_payment_failed' &&
+        session.status === 'complete' &&
+        session.payment_status === 'unpaid';
       if (
-        event.type === 'checkout.session.expired' &&
-        session.status !== 'expired'
+        !authoritativeExpired &&
+        !authoritativeAsyncFailure
       ) {
-        const reason = 'SESSION_NOT_AUTHORITATIVELY_EXPIRED';
+        const reason =
+          event.type === 'checkout.session.expired'
+            ? 'SESSION_NOT_AUTHORITATIVELY_EXPIRED'
+            : 'SESSION_NOT_AUTHORITATIVELY_RELEASABLE';
         await deps.repository.markEventNeedsReview({
           eventId: event.id,
           reason,

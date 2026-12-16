@@ -522,6 +522,7 @@ test('M3 outbox sends once, retries failure and dead-letters after the limit', a
       payload: { orderNumber: 'ZKR-1', total: '65.00' },
       status: 'PROCESSING',
       attempts: 1,
+      leaseToken: 'lease_1',
     },
     {
       id: 'outbox_2',
@@ -532,17 +533,22 @@ test('M3 outbox sends once, retries failure and dead-letters after the limit', a
       payload: { orderNumber: 'ZKR-2', total: '10.00' },
       status: 'PROCESSING',
       attempts: 5,
+      leaseToken: 'lease_2',
     },
   ];
   const sent: string[] = [];
+  const markFailedTokens: string[] = [];
   const repo: PaymentOutboxRepository = {
     async claimDue() {
       return messages;
     },
-    async markSent(id) {
+    async markSent(id, leaseToken) {
+      assert.equal(leaseToken, 'lease_1');
       sent.push(id);
+      return true;
     },
     async markFailed(input) {
+      markFailedTokens.push(input.leaseToken);
       return input.id === 'outbox_2' ? 'DEAD_LETTER' : 'FAILED';
     },
   };
@@ -556,11 +562,108 @@ test('M3 outbox sends once, retries failure and dead-letters after the limit', a
   );
   assert.deepEqual(result, { claimed: 2, sent: 1, failed: 1, deadLettered: 1 });
   assert.deepEqual(sent, ['outbox_1']);
+  assert.deepEqual(markFailedTokens, ['lease_2']);
   assert.deepEqual(buildConfirmationEmail(messages[0]), {
     to: 'customer@example.invalid',
     orderNumber: 'ZKR-1',
     total: 65,
   });
+});
+
+test('M3 outbox ignores stale completions after a lease was lost', async () => {
+  const messages: OutboxRecord[] = [
+    {
+      id: 'outbox_stale_sent',
+      orderId: 'order_1',
+      type: 'ORDER_CONFIRMED',
+      dedupeKey: 'order-confirmed:order_1',
+      recipientEmail: 'customer@example.invalid',
+      payload: { orderNumber: 'ZKR-1', total: '65.00' },
+      status: 'PROCESSING',
+      attempts: 1,
+      leaseToken: 'old_lease',
+    },
+    {
+      id: 'outbox_stale_failed',
+      orderId: 'order_2',
+      type: 'ORDER_CONFIRMED',
+      dedupeKey: 'order-confirmed:order_2',
+      recipientEmail: 'customer2@example.invalid',
+      payload: { orderNumber: 'ZKR-2', total: '10.00' },
+      status: 'PROCESSING',
+      attempts: 1,
+      leaseToken: 'old_lease',
+    },
+  ];
+  const repo: PaymentOutboxRepository = {
+    async claimDue() {
+      return messages;
+    },
+    async markSent() {
+      return false;
+    },
+    async markFailed() {
+      return 'STALE';
+    },
+  };
+  const result = await processDueOutboxMessages(
+    repo,
+    async (message) =>
+      message.id === 'outbox_stale_sent'
+        ? { success: true }
+        : { success: false, error: 'provider_down' },
+    NOW
+  );
+  assert.deepEqual(result, { claimed: 2, sent: 0, failed: 0, deadLettered: 0 });
+});
+
+test('M3 uncertain or open sessions are never released by webhook', async () => {
+  const repo = new MemoryWebhookRepository();
+  const stripe = new MockWebhookStripe();
+  stripe.session = validSession({ status: 'open', payment_status: 'unpaid', payment_intent: null });
+  const deps = {
+    repository: repo,
+    stripe,
+    expectedLivemode: false,
+    now: () => NOW,
+  };
+  const open = await processStripeWebhook(deps, {
+    rawBody: eventPayload('checkout.session.expired', 'evt_open_1', {
+      payment_status: 'unpaid',
+    }),
+    signature: 'sig',
+  });
+  assert.equal(open.body.status, 'needs_review');
+  assert.equal(repo.orders.get('order_1')?.status, 'PENDING');
+  assert.equal(repo.attempts.get('attempt_1')?.status, 'OPEN');
+
+  const repo2 = new MemoryWebhookRepository();
+  stripe.session = validSession({ status: 'complete', payment_status: 'unpaid', payment_intent: null });
+  const asyncFailed = await processStripeWebhook(
+    { repository: repo2, stripe, expectedLivemode: false, now: () => NOW },
+    {
+      rawBody: eventPayload('checkout.session.async_payment_failed', 'evt_async_1', {
+        payment_status: 'unpaid',
+      }),
+      signature: 'sig',
+    }
+  );
+  assert.equal(asyncFailed.body.status, 'released');
+  assert.equal(repo2.orders.get('order_1')?.status, 'FAILED');
+
+  const repo3 = new MemoryWebhookRepository();
+  stripe.session = validSession({ status: 'open', payment_status: 'unpaid', payment_intent: null });
+  const openAsync = await processStripeWebhook(
+    { repository: repo3, stripe, expectedLivemode: false, now: () => NOW },
+    {
+      rawBody: eventPayload('checkout.session.async_payment_failed', 'evt_async_2', {
+        payment_status: 'unpaid',
+      }),
+      signature: 'sig',
+    }
+  );
+  assert.equal(openAsync.body.status, 'needs_review');
+  assert.equal(repo3.orders.get('order_1')?.status, 'PENDING');
 });
 
 test('M3 livemode helper distinguishes test and live secret keys', () => {
