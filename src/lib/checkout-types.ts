@@ -69,6 +69,7 @@ export type StripeCheckoutSession = {
   currency: string | null;
   metadata: Record<string, string> | null;
   client_reference_id: string | null;
+  payment_intent?: string | null;
   livemode?: boolean | null;
 };
 

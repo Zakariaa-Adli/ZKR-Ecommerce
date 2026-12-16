@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import prisma from '@/lib/prisma';
 import { NotFoundError, AppError } from '@/lib/auth-errors';
 import { requirePermission } from '@/lib/authz';
+import { applyAdminFulfillmentTransition } from '@/lib/order-transition-service';
 
 const VALID_STATUSES = [
   'PENDING',
@@ -81,20 +82,41 @@ export async function adminGetOrder(orderNumber: string) {
   return order;
 }
 
-export async function adminUpdateOrderStatus(orderNumber: string, status: string) {
-  await requirePermission('orders:write');
+export async function adminUpdateOrderStatus(
+  orderNumber: string,
+  status: string,
+  reason?: string
+) {
+  const actor = await requirePermission('orders:write');
 
   if (!VALID_STATUSES.includes(status)) {
     throw new AppError('Invalid order status');
   }
 
-  const existing = await prisma.order.findUnique({ where: { orderNumber } });
-  if (!existing) throw new NotFoundError('Order not found');
-
-  const order = await prisma.order.update({
-    where: { orderNumber },
-    data: { status: status as any },
+  const result = await prisma.$transaction(async (tx: any) => {
+    const current = await tx.order.findUnique({ where: { orderNumber } });
+    if (!current) {
+      return {
+        ok: false as const,
+        code: 'not_found' as const,
+        message: 'Order not found',
+      };
+    }
+    return applyAdminFulfillmentTransition(tx, {
+      orderNumber,
+      nextStatus: status,
+      actorUserId: actor.id,
+      actorRole: actor.role,
+      reason,
+    });
   });
+
+  if (!result.ok) {
+    if (result.code === 'not_found') throw new NotFoundError(result.message);
+    throw new AppError(result.message);
+  }
+
+  const order = result.order;
 
   revalidatePath('/admin/orders');
   revalidatePath(`/admin/orders/${orderNumber}`);

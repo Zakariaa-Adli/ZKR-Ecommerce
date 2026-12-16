@@ -47,6 +47,16 @@ export async function restoreOrderStock(
   }
 }
 
+export async function consumeReservationsInTransaction(
+  tx: any,
+  orderId: string
+): Promise<{ count: number }> {
+  return tx.inventoryReservation.updateMany({
+    where: { orderId, status: 'RESERVED' },
+    data: { status: 'CONSUMED', consumedAt: new Date() },
+  });
+}
+
 async function restoreReservedStock(
   tx: any,
   order: { items: StockItem[]; inventoryReservations?: ReservationItem[] }

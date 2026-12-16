@@ -311,10 +311,18 @@ export function buildStripeCheckoutSessionParams(input: {
 export function verifyStripeSessionForAttempt(
   session: StripeCheckoutSession | null | undefined,
   attempt: CheckoutAttemptRecord,
-  order: CheckoutOrderRecord
+  order: CheckoutOrderRecord,
+  expectedLivemode?: boolean
 ): { ok: true } | { ok: false; reason: string } {
   if (!session || typeof session.id !== 'string' || !session.id) {
     return { ok: false, reason: 'SESSION_ID_MISSING' };
+  }
+
+  if (
+    expectedLivemode !== undefined &&
+    session.livemode !== expectedLivemode
+  ) {
+    return { ok: false, reason: 'SESSION_LIVEMODE_MISMATCH' };
   }
 
   const metadata = session.metadata ?? null;
@@ -322,18 +330,27 @@ export function verifyStripeSessionForAttempt(
     return { ok: false, reason: 'SESSION_ATTEMPT_MISMATCH' };
   }
 
+  if (metadata.orderDbId !== order.id) {
+    return { ok: false, reason: 'SESSION_ORDER_DB_ID_MISMATCH' };
+  }
+
   if (
-    metadata.orderNumber !== order.orderNumber &&
-    metadata.orderId !== order.orderNumber
+    typeof metadata.orderNumber !== 'string' ||
+    !metadata.orderNumber ||
+    metadata.orderNumber !== order.orderNumber
   ) {
     return { ok: false, reason: 'SESSION_ORDER_MISMATCH' };
   }
 
   if (
-    session.client_reference_id !== null &&
-    session.client_reference_id !== undefined &&
-    session.client_reference_id !== order.orderNumber
+    typeof metadata.orderId !== 'string' ||
+    !metadata.orderId ||
+    metadata.orderId !== order.orderNumber
   ) {
+    return { ok: false, reason: 'SESSION_ORDER_MISMATCH' };
+  }
+
+  if (session.client_reference_id !== order.orderNumber) {
     return { ok: false, reason: 'SESSION_ORDER_REFERENCE_MISMATCH' };
   }
 
@@ -349,6 +366,17 @@ export function verifyStripeSessionForAttempt(
     session.currency.toUpperCase() !== attempt.currency.toUpperCase()
   ) {
     return { ok: false, reason: 'SESSION_CURRENCY_MISMATCH' };
+  }
+
+  const orderMinor = moneyToMinorUnits(order.total);
+  const orderCurrency = normalizeCurrency(order.currency);
+  if (
+    orderMinor === null ||
+    orderMinor !== attempt.amountMinor ||
+    orderCurrency === null ||
+    orderCurrency !== attempt.currency.toUpperCase()
+  ) {
+    return { ok: false, reason: 'LOCAL_AMOUNT_CURRENCY_MISMATCH' };
   }
 
   return { ok: true };

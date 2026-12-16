@@ -558,6 +558,7 @@ model Refund {
   paymentAttemptId String?
   paymentAttempt   PaymentAttempt? @relation(fields: [paymentAttemptId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   paymentIntentId  String
+  idempotencyKey   String?      @unique
   stripeRefundId   String?      @unique
   stripeChargeId   String?
   amountMinor      Int
@@ -577,15 +578,18 @@ model Refund {
 }
 
 model ReconciliationRun {
-  id         String                  @id @default(cuid())
-  jobName    String
-  startedAt  DateTime                @default(now())
-  finishedAt DateTime?
-  status     ReconciliationRunStatus @default(RUNNING)
-  counts     Json?
-  error      String?
+  id             String                  @id @default(cuid())
+  jobName        String
+  startedAt      DateTime                @default(now())
+  finishedAt     DateTime?
+  status         ReconciliationRunStatus @default(RUNNING)
+  counts         Json?
+  error          String?
+  leaseOwner     String?
+  leaseExpiresAt DateTime?
 
   @@index([jobName, startedAt])
+  @@index([jobName, status, leaseExpiresAt])
   @@map("reconciliation_runs")
 }
 

@@ -1,4 +1,5 @@
 import { mergeLineItems, type LineInput } from './order-policy';
+import { createStructuredLogger } from './structured-logger';
 import {
   CHECKOUT_SESSION_TTL_MS,
   areAttemptAndOrderValuesConsistent,
@@ -12,6 +13,7 @@ import {
   sanitizeStripeFailure,
   verifyStripeSessionForAttempt,
 } from './checkout-idempotency';
+import { expectedStripeLivemode } from './payment-verification';
 import {
   ActiveCheckoutConflictError,
   CheckoutRequestError,
@@ -39,17 +41,8 @@ const noopLogger: CheckoutLogger = {
   error() {},
 };
 
-export const consoleCheckoutLogger: CheckoutLogger = {
-  info(event, fields = {}) {
-    console.info(JSON.stringify({ level: 'info', event, ...fields }));
-  },
-  warn(event, fields = {}) {
-    console.warn(JSON.stringify({ level: 'warn', event, ...fields }));
-  },
-  error(event, fields = {}) {
-    console.error(JSON.stringify({ level: 'error', event, ...fields }));
-  },
-};
+export const consoleCheckoutLogger: CheckoutLogger =
+  createStructuredLogger();
 
 function failed(
   statusCode: number,
@@ -562,7 +555,8 @@ async function createStripeSession(
   const verification = verifyStripeSessionForAttempt(
     session,
     attempt,
-    attempt.order
+    attempt.order,
+    expectedStripeLivemode()
   );
   if (!verification.ok) {
     const reason = `SESSION_VERIFICATION_${verification.reason}`;
@@ -740,7 +734,8 @@ async function recoverKnownSession(
   const verification = verifyStripeSessionForAttempt(
     session,
     attempt,
-    attempt.order
+    attempt.order,
+    expectedStripeLivemode()
   );
   if (!verification.ok) {
     const reason = `SESSION_VERIFICATION_${verification.reason}`;
@@ -982,7 +977,8 @@ async function reconcileAfterRetention(
   const verification = verifyStripeSessionForAttempt(
     session,
     attempt,
-    attempt.order
+    attempt.order,
+    expectedStripeLivemode()
   );
   if (!verification.ok) {
     const reason = `SESSION_VERIFICATION_${verification.reason}`;

@@ -4,6 +4,16 @@ import type {
   StripeCheckoutSession,
 } from './checkout-types';
 import { getStripeSessionLookupWindow } from './checkout-idempotency';
+import type {
+  PaymentWebhookStripeAdapter,
+} from './payment-webhook';
+import type {
+  StripePaymentIntentShape,
+} from './payment-verification';
+import type {
+  RefundStripeAdapter,
+  VerifiedRefundShape,
+} from './refund-service';
 
 const MAX_SESSION_LOOKUP_PAGES = 5;
 const SESSION_LOOKUP_PAGE_SIZE = 100;
@@ -31,6 +41,10 @@ function mapSession(
     metadata:
       (session.metadata as Record<string, string> | null | undefined) ?? null,
     client_reference_id: session.client_reference_id ?? null,
+    payment_intent:
+      typeof session.payment_intent === 'string'
+        ? session.payment_intent
+        : session.payment_intent?.id ?? null,
     livemode: session.livemode,
   };
 }
@@ -87,6 +101,90 @@ export const stripeCheckoutAdapter: StripeCheckoutAdapter = {
 export async function retrieveCheckoutSession(sessionId: string) {
   return stripe.checkout.sessions.retrieve(sessionId);
 }
+
+function mapPaymentIntent(
+  intent: Stripe.PaymentIntent
+): StripePaymentIntentShape {
+  return {
+    id: intent.id,
+    status: intent.status,
+    amount: intent.amount,
+    amount_received: intent.amount_received,
+    currency: intent.currency,
+    livemode: intent.livemode,
+    metadata: (intent.metadata as Record<string, string> | null) ?? null,
+  };
+}
+
+function mapRefund(refund: Stripe.Refund): VerifiedRefundShape {
+  return {
+    id: refund.id,
+    status: refund.status ?? 'pending',
+    amount: refund.amount,
+    currency: refund.currency,
+    payment_intent:
+      typeof refund.payment_intent === 'string'
+        ? refund.payment_intent
+        : refund.payment_intent?.id ?? null,
+    charge: typeof refund.charge === 'string' ? refund.charge : refund.charge?.id ?? null,
+    livemode: (refund as Stripe.Refund & { livemode?: boolean }).livemode,
+    failure_reason: refund.failure_reason ?? null,
+    metadata: (refund.metadata as Record<string, string> | null) ?? null,
+  };
+}
+
+export const stripeRefundAdapter: RefundStripeAdapter = {
+  async createRefund(input) {
+    const refund = await stripe.refunds.create(
+      {
+        payment_intent: input.paymentIntentId,
+        amount: input.amountMinor,
+        metadata: input.metadata,
+      },
+      { idempotencyKey: input.idempotencyKey }
+    );
+    return mapRefund(refund);
+  },
+  async retrieveRefund(refundId) {
+    return mapRefund(await stripe.refunds.retrieve(refundId));
+  },
+  async retrieveCharge(chargeId) {
+    const charge = await stripe.charges.retrieve(chargeId);
+    const refunds = charge.refunds?.data ?? [];
+    return {
+      id: charge.id,
+      livemode: charge.livemode,
+      payment_intent:
+        typeof charge.payment_intent === 'string'
+          ? charge.payment_intent
+          : charge.payment_intent?.id ?? null,
+      amount: charge.amount,
+      amount_refunded: charge.amount_refunded,
+      currency: charge.currency,
+      refunded: Boolean(charge.refunded),
+      refundIds: refunds.map((entry) => entry.id),
+    };
+  },
+};
+
+export const stripePaymentWebhookAdapter: PaymentWebhookStripeAdapter = {
+  async verifyWebhook(rawBody, signature) {
+    return (await constructWebhookEvent(
+      rawBody,
+      signature
+    )) as unknown as Awaited<
+      ReturnType<PaymentWebhookStripeAdapter['verifyWebhook']>
+    >;
+  },
+  async retrieveSession(sessionId) {
+    return mapSession(await stripe.checkout.sessions.retrieve(sessionId));
+  },
+  async retrievePaymentIntent(paymentIntentId) {
+    return mapPaymentIntent(
+      await stripe.paymentIntents.retrieve(paymentIntentId)
+    );
+  },
+};
 
 export async function constructWebhookEvent(
   payload: string | Buffer,
