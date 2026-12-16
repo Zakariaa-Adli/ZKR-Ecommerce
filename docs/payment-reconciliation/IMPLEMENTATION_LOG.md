@@ -170,3 +170,34 @@ Prepare real Stripe test-mode verification infrastructure/checklist without clai
 
 - Legacy `tests/stripe.webhook.test.ts` must be updated to strict verification and passing Stripe test-mode fixtures before it can be counted as passing.
 - M1–M7 DB transactions/constraints were validated by schema validation and mocked repositories, not executed against PostgreSQL in this session.
+
+## 2026-12-16 — Independent audit remediation Batch A
+
+### Findings verified
+
+- **F-01 confirmed:** `consumeReservationsInTransaction` wrote a nonexistent `InventoryReservation.consumedAt` field, so real Prisma PAID confirmation failed.
+- **F-13 confirmed:** webhook repository duplicated `confirmPaidInTransaction` instead of calling the shared core.
+
+### Implementation
+
+- Added nullable `InventoryReservation.consumedAt` to Prisma schema and additive migration `20261216030000_m1_consumed_at`.
+- `payment-webhook-repository.confirmPaid` now delegates to `confirmPaidInTransaction`; webhook and reconciliation share one atomic PAID transaction.
+- Added `tests/payment-db.integration.test.ts` with opt-in disposable PostgreSQL checks for PAID confirmation/rollback and concurrent refund reservation.
+- Added `npm run test:payments:db`; tests require `PAYMENT_DB_INTEGRATION_URL` and `PAYMENT_DB_INTEGRATION_CONFIRM_DISPOSABLE=1` and refuse the configured DATABASE_URL/DIRECT_URL.
+
+### Files changed
+
+- `prisma/schema.prisma`, `prisma/migrations/20261216030000_m1_consumed_at/migration.sql`
+- `src/lib/payment-webhook-repository.ts`
+- `tests/payment-foundation.test.ts`, `tests/payment-db.integration.test.ts`, `package.json`
+
+### Validation
+
+- `npx prisma validate`: PASS.
+- `npx prisma generate`: PASS (Prisma Client 5.14.0).
+- `npx tsc --noEmit`: PASS.
+- `npm run test:m1`: 11 passed.
+- `npm run test:m3`: 9 passed.
+- `npm run test:recovery`: 3 passed.
+- `npm run test:payments:db`: 2 skipped (no disposable PostgreSQL URL; configured URL is Neon production and was not used).
+- Code commit: `966a13ed3546e8b9a195339ede3ca260e213bcec` (`fix(payments): unify PAID confirmation and add consumedAt migration`). Documentation follow-up commit records and pushes this result.

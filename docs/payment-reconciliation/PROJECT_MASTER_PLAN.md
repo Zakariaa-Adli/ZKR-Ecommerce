@@ -115,3 +115,7 @@ Preserved as project history and not overwritten:
 2. Apply migrations to the disposable database, generate client, and verify real concurrency/reservation/refund behavior.
 3. Follow M8 checklist in `TESTING_AND_OPERATIONS.md`; update/rewrite legacy HTTP test; record verified results.
 4. Only after approval and backup, plan production migration deployment and scheduler configuration.
+
+## Audit remediation progress
+
+- Batch A complete in code: F-01 and F-13 fixed, additive `consumedAt` migration added, shared PAID transaction, opt-in PostgreSQL integration test added. Real database execution remains blocked by unavailable disposable infrastructure.

@@ -75,3 +75,9 @@
 - `tests/stripe.webhook.test.ts` is obsolete for strict verification and must be updated.
 - Production migration and operational scheduler are not deployed.
 - Refund restock policy and admin UI exposure of new refund/review workflows need production UX follow-through.
+
+## Remediation status (independent audit follow-up)
+
+- Batch A committed at `966a13ed3546e8b9a195339ede3ca260e213bcec`: F-01 and F-13 fixed in code; additive `consumedAt` migration added; one shared PAID transaction; opt-in PostgreSQL integration test file added but NOT RUN on a database yet.
+- Real PostgreSQL verification remains **NOT RUN / BLOCKED**: no disposable PostgreSQL server/client is installed here, and `.env.local` points to the Neon production host, which must not be used for tests.
+- M8 not started. Production untouched.

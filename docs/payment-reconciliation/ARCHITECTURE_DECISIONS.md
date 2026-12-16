@@ -69,3 +69,11 @@ This file records implementation decisions and reasons. Earlier decisions remain
 **Decision:** `tests/stripe.webhook.test.ts` is explicitly opt-in via `STRIPE_TEST_MODE_E2E=1` and treated as blocked under M8 until rewritten to strict verification with real Stripe test-mode fixtures.
 
 **Reason:** The inherited test asserts pre-M3 metadata-only webhook behavior (trusting event payload without authoritative Stripe retrieval). It contradicts the approved security architecture and cannot pass safely without test-mode infrastructure; it is not silently removed or claimed as passing.
+
+## ADR-011 — One PAID transaction and explicit consumed timestamp (2026-12-16 remediation)
+
+**Decision:** Add nullable `InventoryReservation.consumedAt` through an additive migration. Webhook and reconciliation confirmation both call `payment-confirm-core.confirmPaidInTransaction`; no repository may duplicate the PAID transaction.
+
+**Reason:** The audit found a runtime-only Prisma error (`consumedAt`) hidden by in-memory tests, and duplicated logic had already put both confirmation paths at risk. A single transaction owns attempt PAID transition, order PAID/CONFIRMED transition, reservation consumption, OrderTransition, outbox upsert and webhook event processed marking.
+
+**Supersedes:** Duplicate webhook confirmation implementation noted in the M3 implementation log.

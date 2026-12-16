@@ -54,6 +54,18 @@ npx prisma generate
 
 Use only an approved disposable PostgreSQL database. Verify the actual connection target before running. No approved disposable DB was available in this session, and the Prisma runtime engine was blocked by Windows Application Control here. Document real DB results separately from mocked tests.
 
+### Payment PostgreSQL integration suite
+
+`tests/payment-db.integration.test.ts` runs only when both variables below are set. The URL must differ from `DATABASE_URL` and `DIRECT_URL`; the suite refuses to run otherwise. Apply all migrations to that disposable database first.
+
+```bash
+PAYMENT_DB_INTEGRATION_URL='postgresql://USER:PASS@DISPOSABLE_HOST:5432/DISPOSABLE_DB' \
+PAYMENT_DB_INTEGRATION_CONFIRM_DISPOSABLE=1 \
+npm run test:payments:db
+```
+
+Without those variables the suite reports tests as skipped. A skipped result is not PostgreSQL verification.
+
 ## Operational endpoints and secrets
 
 Set in untracked environment configuration:
