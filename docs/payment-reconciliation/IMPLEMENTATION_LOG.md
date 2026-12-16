@@ -1,17 +1,160 @@
 # Implementation Log
 
-## 2026-12-16 — Baseline review
+## 2026-12-16 — Baseline review and documentation
 
 ### Objective
 
-Verify the inherited M1/M2/M2.1 work before changing files.
+Verify inherited M1/M2/M2.1 work, preserve user changes, establish documentation.
 
 ### State observed
 
-- Branch: `master`
-- Baseline HEAD: `071d190d8cdc84ce6dc1b4a55afc9d0914b3d776`
-- M1 schema and migration present but unapplied.
-- M2 checkout service, repository, Stripe adapter and tests present.
-- M2.1 audit corrections present with open H1 alternate-release, M2 window boundary, M3 fallback/server duplicate protection and L2 strict verification findings.
+- Branch `master`; baseline HEAD `071d190d8cdc84ce6dc1b4a55afc9d0914b3d776`.
 - User-owned changes preserved: deleted `public/logo.png` and untracked `public/ZKR-Monochrome White.jpg`.
 - No database or Stripe API contact.
+
+### Files / commits
+
+- Created `docs/payment-reconciliation/` with six required documents.
+- Preserved existing `ZKR_PAYMENT_RECONCILIATION_ARCHITECTURE.*` and `ZKR_PAYMENT_RECONCILIATION_DECISIONS.md`.
+- Commit `0bd397b docs(payments): establish reconciliation project documentation`.
+
+### Validation
+
+Documentation review only; no code behavior changed.
+
+## 2026-12-16 — M1/M2/M2.1 foundation and safety corrections
+
+### Objective
+
+Commit inherited payment foundation and close M2.1 audit findings before M3.
+
+### Implementation
+
+- M1 schema/migration and M1 tests preserved.
+- M2 checkout idempotency, Session persistence, reconciliation lookup, duplicate-cart client guards and tests preserved.
+- H1: atomic release/cancel paths update active `PaymentAttempt` in the same transaction (`order-recovery-core.ts`, `order-recovery.ts`); generic release marks attempts FAILED.
+- M2: lookup window includes bounded 15-minute trailing grace after Stripe retention (`SESSION_LOOKUP_TRAILING_GRACE_MS`); uncertain post-retention outcomes still refuse automatic second Session creation.
+- M3 audit finding: additive `PaymentAttempt.cartFingerprint`, `activeSlot`, unique `(userId, activeSlot)` and server-side active cart conflict handling; terminal states clear the slot.
+- L2 start: strict Session/PaymentIntent verification module and stricter `verifyStripeSessionForAttempt`.
+- Reservation rows created at checkout and released only under guarded status.
+- Removed legacy unsafe order creation exports from `src/services/order.service.ts` in the earlier working tree.
+
+### Files / commits
+
+- Additive migration `prisma/migrations/20261216000000_m2_1_active_checkout_slot/migration.sql`.
+- Commit `b408432 feat(payments): add idempotent checkout foundation and safety corrections`.
+
+### Tests / validation
+
+- `npm run test:m1`: 10 passed.
+- `npm run test:m2`: 38 passed.
+- `npm run test:recovery`: 3 passed.
+- `npm test`: 62 passed.
+- `npx tsc --noEmit`, `npm run lint`, `npx prisma validate`, `npx prisma generate`: passed (dummy localhost URL only).
+- No real DB or Stripe call.
+
+## 2026-12-16 — M3/M4/M5 verified webhooks, outbox, fulfillment protection and refunds
+
+### Objective
+
+Close strict verification gap, implement durable webhook inbox and transactional outbox, enforce reservation/admin transition rules, and add refund lifecycle.
+
+### Implementation
+
+- Strict verification module `src/lib/payment-verification.ts`: checks event/session/PaymentIntent livemode, configured mode, stored session ID, metadata attempt/order DB ID/order number/legacy orderId, `client_reference_id`, exact integer minor amount/currency, paid/complete Session, succeeded PaymentIntent and received amount, local pending order and no prior refunds.
+- Webhook processor `src/lib/payment-webhook.ts`: raw body signature verification via adapter, inbox persistence/claim/lease/retry/dead-letter/review, duplicate/paid shortcut, authoritative Session/PaymentIntent retrieval, release handling for expired/async-failed sessions only when authoritative and not paid, safe diagnostics.
+- Prisma webhook repository: atomic `confirmPaid`, guarded attempt/order updates, reservation consumption via core helper, `OrderTransition`, outbox upsert; release path uses guarded `releaseUnpaidOrderInTransaction`; review flags known records; retry/backoff/dead letter.
+- Replaced legacy `/api/webhooks/stripe` route with the new processor and Prisma adapters.
+- Stripe adapter maps `payment_intent`, PaymentIntent retrieval, refund creation/retrieval and charge refund listing (no API calls in tests).
+- Outbox processor/repository: bounded claim with lease, idempotent send callback, retry backoff, dead letter, confirmation and refund email formatting via existing Resend helpers.
+- M4: reservation consumption helper guarded by `RESERVED`; admin fulfillment policy and service restrict generic admin status changes to forward fulfillment transitions for paid/partially-refunded orders and write actor/source/reason `OrderTransition`; `adminUpdateOrderStatus` uses it.
+- M5: additive `Refund.idempotencyKey` unique nullable migration; integer minor-unit money parser and amount policy; idempotent `requestRefund` with deterministic Stripe idempotency key; definitive vs uncertain Stripe creation failure handling; verified refund event processor for `refund.created`, `refund.updated`, `refund.failed`, `charge.refunded`; guarded partial/full application, failure recording, refund transition audit and notification outbox. Succeeded refunds cannot downgrade; unknown/mismatched refunds go to review.
+
+### Files / commits
+
+- `prisma/schema.prisma` additive fields (`Refund.idempotencyKey`, later M6 lease fields in same schema commit), migrations `20261216010000_m5_refund_idempotency/`.
+- New: `payment-verification.ts`, `payment-webhook.ts`, `payment-webhook-repository.ts`, `payment-outbox.ts`, `payment-outbox-repository.ts`, `order-transition-policy.ts`, `order-transition-service.ts`, `refund-policy.ts`, `refund-service.ts`, `refund-repository.ts`, `structured-logger.ts` (core logger included here because checkout service imports it).
+- Modified: `checkout-idempotency.ts`, `checkout-service.ts`, `checkout-types.ts`, `order-recovery-core.ts`, `stripe.ts`, `admin-order.service.ts`, webhook route, `package.json`.
+- Tests: `tests/payment-m3.test.ts` (9), `tests/payment-m4.test.ts` (6), `tests/payment-m5.test.ts` (7).
+- Commit `3eb7f28 feat(payments): add verified webhook inbox, fulfillment policy and refund lifecycle`.
+
+### Validation after implementation
+
+- M3 9 passed; M4 6 passed; M5 7 passed.
+- TypeScript and lint passed; Prisma validate/generate passed with dummy localhost URL.
+- All tests are offline/mock/in-memory; no real Stripe/DB calls.
+
+## 2026-12-16 — M6 bounded reconciliation worker and scheduling fallback
+
+### Objective
+
+Detect and safely reconcile inconsistent payment states with bounded work, leasing and secret-protected scheduling.
+
+### Implementation
+
+- Additive `ReconciliationRun.leaseOwner`, `leaseExpiresAt` plus partial unique index for one RUNNING row per job; stale leases expire to FAILED.
+- `payment-confirm-core.ts` shares atomic PAID transaction for reconciliation with `source='reconciliation'`.
+- `reconciliation.ts` bounded worker:
+  - scans stale CREATING/OPEN attempts, verifies authoritative Session/PaymentIntent association and payment confirmation, releases only authoritative expired unpaid sessions, flags mismatches/review;
+  - distinguishes transient Stripe errors (retry next run) from definitive/review errors;
+  - scans stale PENDING refunds with Stripe refund ID, retrieves and applies verified refund; flags missing Stripe ID for review without re-issuing;
+  - releases expired webhook PROCESSING leases, counts dead-letter/failed/review events;
+  - invokes bounded outbox processor;
+  - flags local paid-without-paid-attempt and consumed-reservation-on-unpaid inconsistencies without destructive correction;
+  - emits integration-ready alert callback and structured counts.
+- `reconciliation-repository.ts` Prisma implementation; `operational-auth.ts` constant-time secret verification.
+- Endpoint `POST /api/internal/reconciliation` requires `RECONCILIATION_SECRET`/header or Bearer, rate limited, bounded limit, returns safe counts only.
+- Neon Functions/Triggers not assumed; external scheduler fallback documented.
+
+### Files / commits
+
+- Migration `prisma/migrations/20261216020000_m6_reconciliation_lease/migration.sql`.
+- New: `payment-confirm-core.ts`, `reconciliation.ts`, `reconciliation-repository.ts`, `operational-auth.ts`, `rate-limit.ts` (needed by endpoint), internal reconciliation route, `tests/payment-m6.test.ts`.
+- Commit `c7d42de feat(payments): add bounded reconciliation worker and safe scheduling endpoint`.
+
+### Validation
+
+- M6 5 passed; TypeScript/lint passed; Prisma validate/generate passed with dummy URL.
+- No real DB/Stripe call.
+
+## 2026-12-16 — M7 monitoring, security and operational recovery
+
+### Objective
+
+Provide structured logs, health/metrics, dead-letter visibility, safe recovery controls and endpoint protection.
+
+### Implementation
+
+- Structured logger `structured-logger.ts` redacts sensitive keys/values and PII-like fields, bounds depth/length, emits JSON with timestamp. Checkout console logger now uses it.
+- In-memory fixed-window rate limiter (best-effort layer) used on internal endpoints.
+- Operational repository aggregates counts by model status without PII and reads latest reconciliation run; health snapshot classifier returns `ok | degraded | unhealthy`, checks and flat metrics; stale RUNNING lease and failed run degrade health.
+- `GET /api/internal/health` and `GET /api/internal/metrics`: require `OPERATIONS_SECRET` header/Bearer, rate limited 120/min, return safe snapshot/metrics, 503 if DB down.
+- `POST /api/internal/recovery`: requires `OPERATIONS_SECRET`, rate limited 10/min, supports bounded `requeue_outbox` (resets DEAD_LETTER outbox to PENDING with attempts 0) with optional ID validation.
+- Reconciliation endpoint rate limited 30/min.
+- Legacy `tests/stripe.webhook.test.ts` gated behind `STRIPE_TEST_MODE_E2E=1` with explicit M8 blocked message because it asserts pre-M3 metadata-only behavior; not claimed as passed.
+
+### Files / commits
+
+- New: `operational-health.ts`, `operational-repository.ts`, internal health/metrics/recovery routes, `tests/payment-m7.test.ts`.
+- Modified: `tests/stripe.webhook.test.ts` (explicit opt-in gate), `checkout-service.ts` logger (in earlier commit), `reconciliation/route.ts` rate limit (in M6 commit).
+- Commit `717e4eb feat(payments): add operational health, metrics and recovery controls`.
+
+### Validation
+
+- M7 4 passed; full focused matrix M1 10, M2 38, recovery 3, M3 9, M4 6, M5 7, M6 5, M7 4 all passed; `npm test` 62 passed; TypeScript/lint/Prisma validate passed.
+- Build not run (requires reachable build-time DB); no DB integration/browser/Stripe tests run.
+
+## 2026-12-16 — M8 test-mode preparation and remaining blocker
+
+### Objective
+
+Prepare real Stripe test-mode verification infrastructure/checklist without claiming unperformed tests.
+
+### Status
+
+**BLOCKED BY EXTERNAL CREDENTIALS.** Offline/mocked coverage for M3–M7 is implemented. Real test-mode checkout, webhook delivery, retry, refund and database integration verification have NOT been performed. Exact required setup and checklist are in `TESTING_AND_OPERATIONS.md`. Missing: authorized `sk_test_...`, test webhook secret, webhook forwarding endpoint, disposable PostgreSQL, optional test email key, and confirmation that Neon Functions/Triggers or external scheduler should be used.
+
+### Known limitations
+
+- Legacy `tests/stripe.webhook.test.ts` must be updated to strict verification and passing Stripe test-mode fixtures before it can be counted as passing.
+- M1–M7 DB transactions/constraints were validated by schema validation and mocked repositories, not executed against PostgreSQL in this session.

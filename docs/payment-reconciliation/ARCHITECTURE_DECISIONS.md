@@ -1,51 +1,71 @@
 # Architecture Decisions
 
-This file records decisions that guide the payment reconciliation implementation. Earlier decisions remain in `ZKR_PAYMENT_RECONCILIATION_DECISIONS.md`; this file records implementation-level decisions and supersessions.
+This file records implementation decisions and reasons. Earlier decisions remain in `ZKR_PAYMENT_RECONCILIATION_DECISIONS.md`; this file records implementation-level decisions and any supersessions.
 
 ## ADR-001 — Database-authoritative checkout idempotency
 
 **Decision:** `PaymentAttempt` with unique `(userId, idempotencyKey)` is authoritative. Stripe idempotency keys are deterministic provider safeguards only.
 
-**Reason:** Stripe idempotency keys can expire and do not represent order state.
+**Reason:** Stripe idempotency keys can expire and do not represent order state. Application state must stay durable and interpretable after provider retention ends.
 
 ## ADR-002 — Atomic release and attempt transition
 
-**Decision:** Order release, stock restoration and attempt terminal transition must commit in one database transaction for application checkout paths. Legacy webhook and cancellation paths must update active attempts in the same transaction.
+**Decision:** Order release, stock restoration and attempt terminal transition commit in one database transaction for application checkout, webhook and owner-cancellation paths. Legacy orders without reservation rows retain guarded fallback behavior.
 
-**Reason:** Divergent order/attempt state can cause false retries or lost stock.
+**Reason:** Divergent order/attempt state can cause false retries, duplicate Sessions, or lost stock.
+
+**Implementation notes:** `order-recovery-core.ts` is Prisma-free and transaction-injected, allowing offline transaction tests. `releaseUnpaidOrderInTransaction` refuses SHIPPED/DELIVERED/CLOSED orders; webhook release only uses authoritative expired/async-failed Session data and never releases paid orders.
 
 ## ADR-003 — Strict webhook verification before PAID
 
-**Decision:** Signature verification, inbox deduplication, configured Stripe mode, `livemode`, Session/PaymentIntent association, metadata, amount, currency and payment status are all required before a PAID transition.
+**Decision:** Signature verification, inbox deduplication, configured Stripe mode, `livemode`, Session/PaymentIntent association, metadata (`attemptId`, `orderDbId`, `orderNumber`, legacy `orderId`), `client_reference_id`, exact minor-unit amount/currency, paid/complete Session, succeeded PaymentIntent with exact received amount, and local order/attempt state are all required before a PAID transition.
 
-**Reason:** Webhook metadata alone is not proof of payment.
+**Reason:** Webhook metadata alone is not proof of payment; an attacker or misconfigured environment could deliver crafted or cross-order metadata.
+
+**Implementation notes:** Verification failures call `markEventNeedsReview`, flag known attempt/order review fields with safe diagnostics, and never modify payment state or stock.
 
 ## ADR-004 — Durable inbox and transactional outbox
 
-**Decision:** Webhook events are stored by unique `(provider, eventId)`. Confirmation emails are inserted as `OutboxMessage` rows in the same transaction as the verified PAID transition. Delivery is asynchronous with bounded retries and provider idempotency.
+**Decision:** Webhook events are stored by unique `(provider, eventId)` and processed with a lease. Confirmation emails are inserted as `OutboxMessage` rows in the same transaction as the verified PAID transition (`dedupeKey = order-confirmed:<orderId>`). Delivery is asynchronous with bounded retries, exponential backoff and dead-letter handling.
 
-**Reason:** Provider retries and crashes must not duplicate financial transitions or emails.
+**Reason:** Provider retries and crashes must not duplicate financial transitions or emails. Email cannot be sent before verified payment.
 
 ## ADR-005 — Inventory reservations
 
-**Decision:** Checkout creates an `InventoryReservation` for each order item. Paid orders consume reservations. Unpaid release/cancel moves RESERVED to RELEASED and restores stock once. Legacy orders without reservation rows retain guarded fallback behavior.
+**Decision:** Checkout creates an `InventoryReservation` for each order item. Verified PAID moves `RESERVED -> CONSUMED` using a guarded update. Unpaid release/cancel moves `RESERVED -> RELEASED` and increments stock only when the guarded transition succeeds. Later confirmed refunds do not automatically restock; restock policy requires explicit staff process.
 
-**Reason:** Stock mutations must be traceable and idempotent.
+**Reason:** Stock mutations must be traceable, atomic and idempotent. A partial failure must not restore stock twice.
 
-## ADR-006 — Refunds in integer minor units
+## ADR-006 — Admin fulfillment transitions separated from financial transitions
 
-**Decision:** Refund records are keyed by unique Stripe refund ID, summed in integer minor units, and classified as partial or full from persisted refund data. Client-provided amounts are never trusted.
+**Decision:** Generic admin status action may only move paid/partially-refunded orders forward through fulfillment: `PENDING/CONFIRMED -> PROCESSING -> SHIPPED -> DELIVERED`. It uses guarded `updateMany` plus an `OrderTransition` with actor, role, source, reason and timestamp. Payment, refund and cancellation state changes use dedicated services.
 
-**Reason:** Partial refunds must not become full refunds and floating-point drift must be avoided.
+**Reason:** Unsafe admin updates can otherwise skip payment checks, reopen closed orders or create illegal financial transitions.
 
-## ADR-007 — Reconciliation scheduling fallback
+## ADR-007 — Refunds in integer minor units with local idempotency
 
-**Decision:** The reconciliation worker is callable by a secret-protected application endpoint. Neon Functions/Triggers are not assumed to exist. A database-backed single-run lease prevents concurrent runs.
+**Decision:** `Refund` has unique nullable `idempotencyKey` and unique `stripeRefundId`. Amounts are validated as exact integer minor units against order total minus succeeded and pending refunds inside the creation transaction. Stripe creation uses deterministic idempotency key `zkr-refund:<orderId>:<idempotencyKey>`. Verified refund events update order state; succeeded refunds cannot be downgraded; partial refunds never become full refunds. Partial refunds set `PARTIALLY_REFUNDED`; only reaching the captured total sets `REFUNDED`.
 
-**Reason:** Scheduling infrastructure availability is unverified and external schedulers need a safe endpoint.
+**Reason:** Client amounts/statuses are untrusted, retries must not issue duplicate refunds, and floating point or partial-refund misclassification can corrupt accounting.
 
-## ADR-008 — Operational security
+**Supersession note:** This supersedes any earlier production-plan assumption that `charge.refunded` webhook fields alone are trusted to mark an order refunded. Refund state now requires local Refund records and authoritative Stripe Refund retrieval; out-of-band refunds without local records move to review instead of automatically mutating the order.
 
-**Decision:** Internal operational endpoints require a dedicated secret. Logs and health snapshots contain codes and counts, not customer personal data, secrets or raw payment payloads.
+## ADR-008 — Reconciliation scheduling fallback
 
-**Reason:** Payment operations need diagnostics without exposing sensitive data.
+**Decision:** The reconciliation worker is callable by a secret-protected application endpoint. Neon Functions/Triggers are not assumed to exist. A database-backed single-running lease per job (`ReconciliationRun.leaseOwner/leaseExpiresAt` plus partial unique index on `jobName WHERE status = 'RUNNING'`) prevents concurrent runs and expires stale leases.
+
+**Reason:** Scheduling infrastructure availability is unverified and external schedulers need a safe endpoint. Bounded per-run limits and idempotent guarded transitions protect against overlapping or repeated runs.
+
+**Implementation notes:** Reconciliation may confirm verified paid sessions, release authoritative expired unpaid sessions, and apply verified pending refunds. It never auto-creates Sessions/refunds or performs destructive corrections; local relational inconsistencies are flagged for review.
+
+## ADR-009 — Operational security, rate limits and logging
+
+**Decision:** Internal operational endpoints require dedicated environment secrets (`RECONCILIATION_SECRET`, `OPERATIONS_SECRET`) compared in constant time via header or Bearer token. They apply in-process fixed-window rate limits and return only safe counts/status. Logs are structured JSON with key/value redaction and truncation; PII, secrets and raw payment credentials are not logged.
+
+**Reason:** Payment operations need diagnostics without exposing sensitive data; edge platform rate limiting should also be configured in production because in-memory limits are best-effort per instance.
+
+## ADR-010 — Legacy webhook HTTP integration test gating
+
+**Decision:** `tests/stripe.webhook.test.ts` is explicitly opt-in via `STRIPE_TEST_MODE_E2E=1` and treated as blocked under M8 until rewritten to strict verification with real Stripe test-mode fixtures.
+
+**Reason:** The inherited test asserts pre-M3 metadata-only webhook behavior (trusting event payload without authoritative Stripe retrieval). It contradicts the approved security architecture and cannot pass safely without test-mode infrastructure; it is not silently removed or claimed as passing.

@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## Unreleased / 2026-12-16
 
-- Established payment reconciliation documentation structure.
-- Preserved inherited M1/M2/M2.1 work and architecture documents.
+- Established `docs/payment-reconciliation/` and preserved inherited architecture docs (`0bd397b`).
+- M1/M2/M2.1: committed payment data foundation, idempotent checkout, atomic release/cancel consistency, lookup trailing grace, server-side active checkout slot, reservation creation and stricter Session verification (`b408432`).
+- M3/M4/M5: verified webhook inbox with strict Stripe Session/PaymentIntent checks, retry/dead-letter/review lifecycle, atomic PAID transition, reservation consumption, OrderTransition audit, transactional email outbox, admin fulfillment transition policy, refund idempotency migration and verified partial/full refund lifecycle (`3eb7f28`).
+- M6: bounded leased reconciliation worker, authoritative paid/expired/refund checks, outbox processing hook, alerts callback, secret-protected schedule fallback endpoint and additive lease migration (`c7d42de`).
+- M7: structured redacting logger, in-process rate limiter, secret-protected health/metrics/recovery endpoints and legacy webhook integration test opt-in gate (`717e4eb`).
+- M8: offline/mock infrastructure and exact test-mode setup checklist prepared; real Stripe test-mode verification remains **BLOCKED BY EXTERNAL CREDENTIALS**.

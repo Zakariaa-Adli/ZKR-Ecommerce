@@ -3,52 +3,75 @@
 ## Git
 
 - Branch: `master`
-- Current local HEAD: `071d190d8cdc84ce6dc1b4a55afc9d0914b3d776` (baseline before documentation and implementation commits)
-- Latest pushed commit: same baseline until the first push
+- Local HEAD before push: `717e4eb` (implementation commits), followed by this documentation commit.
 - Remote: `https://github.com/Zakariaa-Adli/ZKR-Ecommerce.git`
+- Latest pushed commit: baseline `071d190d8cdc84ce6dc1b4a55afc9d0914b3d776` until this batch is pushed; push is performed after documentation verification.
+- Commits created in this session:
+  - `0bd397b` docs baseline structure
+  - `b408432` M1/M2/M2.1 foundation and safety corrections
+  - `3eb7f28` M3/M4/M5 webhook inbox, outbox, fulfillment policy and refunds
+  - `c7d42de` M6 bounded reconciliation worker and scheduling endpoint
+  - `717e4eb` M7 operational health, metrics and recovery controls
 
-## Uncommitted inherited work
+## Uncommitted inherited user work
 
-- M1 schema and migration.
-- M2 checkout implementation and tests.
-- M2.1 audit corrections.
-- Existing architecture documents.
-- User-owned changes that must remain uncommitted: `public/logo.png` deletion and `public/ZKR-Monochrome White.jpg`.
+- `D public/logo.png` and `?? public/ZKR-Monochrome White.jpg` remain intentionally uncommitted and untouched. No other project-scope files are uncommitted after the documentation commit.
 
 ## Completed batches
 
-- M1 data foundation.
-- M2 idempotent checkout.
-- M2.1 initial corrections (audit follow-up pending).
+- M1 data foundation (migration additive, unapplied).
+- M2 idempotent checkout and Stripe Session persistence.
+- M2.1 audit corrections (H1 alternate release paths, post-retention lookup grace, server active slot duplicate-cart protection, strict verification).
+- M3 durable webhook inbox, strict verification, atomic PAID, reservation consumption, transitions and transactional outbox with retry/dead-letter.
+- M4 reservation guards and admin fulfillment policy/audit.
+- M5 refund records, idempotency, integer minor units, verified refund events, audit/outbox.
+- M6 bounded leased reconciliation worker and secret-protected endpoint.
+- M7 structured logs, health/metrics, dead-letter visibility, recovery requeue endpoint, rate limits and endpoint auth.
 
-## Remaining batches
+## Remaining / blocked
 
-- M2.1 final corrections: alternate release paths, lookup boundary, server-side cart duplicate guard, strict verification.
-- M3–M7 implementation.
-- M8 real Stripe test-mode verification, blocked by external credentials.
+- M8 real Stripe test-mode verification: **BLOCKED BY EXTERNAL CREDENTIALS** (authorized `sk_test_...`, test webhook secret, webhook endpoint/forwarding, disposable PostgreSQL, optional test email key).
+- Production migration/deployment not authorized and not performed.
+- Legacy `tests/stripe.webhook.test.ts` is gated behind `STRIPE_TEST_MODE_E2E=1`; it requires rewriting for strict verification and real test-mode fixtures before claiming pass.
 
-## Last validation
+## Last validation (2026-12-16)
 
-- Prior M2.1 report: M2 suite 35 passed; M1 suite 10 passed; base suite 62 passed; TypeScript, lint and Prisma validation passed.
-- No production database or Stripe API was contacted.
-- Production build was not completed because static generation needs a reachable build-time database.
+- `npm run test:m1`: 10 passed.
+- `npm run test:m2`: 38 passed.
+- `npm run test:recovery`: 3 passed.
+- `npm run test:m3`: 9 passed.
+- `npm run test:m4`: 6 passed.
+- `npm run test:m5`: 7 passed.
+- `npm run test:m6`: 5 passed.
+- `npm run test:m7`: 4 passed.
+- `npm test`: 62 passed.
+- `npx tsc --noEmit`: passed.
+- `npm run lint`: passed.
+- `npx prisma validate` with dummy localhost URLs: passed.
+- `npx prisma generate`: passed.
+- `npm run test:stripe:offline`: skipped by M8 opt-in gate (not counted as passing).
+- Build not run: static generation requires a reachable build-time DB; no approved disposable DB available.
+- No real PostgreSQL integration, browser, Stripe API or production checks were performed. All new M3–M7 tests are mocked/in-memory.
 
 ## Missing external infrastructure
 
-- Authorized Stripe test-mode secret key and webhook secret.
-- Real Stripe test-mode endpoint and webhook forwarding.
-- Optional email provider key for real delivery tests.
-- Approved disposable PostgreSQL database for real integration tests.
-- Optional scheduler credentials (secret-protected reconciliation endpoint is provided as fallback).
+- Authorized Stripe test-mode secret key and test webhook secret.
+- Reachable webhook forwarding (Stripe CLI or test endpoint).
+- Disposable approved PostgreSQL database; Prisma runtime engine DLL was blocked by Windows Application Control in this environment.
+- Optional Resend test key for real outbox delivery verification.
+- Scheduler choice: external cron calling the secret-protected reconciliation endpoint or verified Neon scheduling, if available.
 
 ## Exact next steps
 
-1. Finish M2.1 audit corrections.
-2. Implement M3–M7 with offline tests.
-3. Update documentation, commit verified batches and push to `origin/master`.
+1. Provide external credentials/DB and follow M8 checklist in `TESTING_AND_OPERATIONS.md`.
+2. Apply additive migrations to a disposable PostgreSQL database only; run real DB integration tests and rewrite legacy webhook HTTP test.
+3. Verify Stripe test-mode checkout, paid webhook, duplicate/out-of-order delivery, expired/async-failed release, partial/full refunds, outbox delivery, reconciliation and recovery endpoint.
+4. After approval/backup, plan production migration and scheduler configuration.
+5. Do not use production Stripe keys or production DB for testing.
 
 ## Unresolved risks
 
-- Migration is not applied to production.
-- Real PostgreSQL concurrency and real Stripe test-mode behavior are not verified.
-- No real browser end-to-end test has been run.
+- New transactions/constraints (including partial unique lease index and active-slot uniqueness) are not executed against real PostgreSQL yet.
+- `tests/stripe.webhook.test.ts` is obsolete for strict verification and must be updated.
+- Production migration and operational scheduler are not deployed.
+- Refund restock policy and admin UI exposure of new refund/review workflows need production UX follow-through.
