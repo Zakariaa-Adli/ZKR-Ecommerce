@@ -285,6 +285,27 @@ test('migration SQL keeps deferred constraints out until legacy prechecks pass',
   assert.match(migration, /Rollback: prefer reverting application use while keeping these additive/i);
 });
 
+test('M1 remediation adds nullable consumedAt matching the Prisma model', () => {
+  const schema = fs.readFileSync(path.join(root, 'prisma/schema.prisma'), 'utf8');
+  const consumedMigration = fs.readFileSync(
+    path.join(
+      root,
+      'prisma/migrations/20261216030000_m1_consumed_at/migration.sql'
+    ),
+    'utf8'
+  );
+  const reservationModel = schema.slice(
+    schema.indexOf('model InventoryReservation'),
+    schema.indexOf('model Refund')
+  );
+  assert.match(reservationModel, /consumedAt\s+DateTime\?/);
+  assert.match(
+    consumedMigration,
+    /ALTER TABLE "inventory_reservations" ADD COLUMN "consumedAt" TIMESTAMP\(3\)/i
+  );
+  assert.doesNotMatch(consumedMigration, /\bDROP\b|\bDELETE\b|\bTRUNCATE\b/i);
+});
+
 test('M1 migration follows the existing migration history and PostgreSQL lock provider', () => {
   const migrationsRoot = path.join(root, 'prisma/migrations');
   const dirs = fs

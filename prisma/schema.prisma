@@ -539,6 +539,7 @@ model InventoryReservation {
   variant     ProductVariant?   @relation(fields: [variantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   quantity    Int
   status      ReservationStatus @default(RESERVED)
+  consumedAt  DateTime?
   releasedAt  DateTime?
   restockedAt DateTime?
   createdAt   DateTime          @default(now())

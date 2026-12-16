@@ -1,8 +1,6 @@
 import prismaClient from './prisma';
-import {
-  consumeReservationsInTransaction,
-  releaseUnpaidOrderInTransaction,
-} from './order-recovery-core';
+import { releaseUnpaidOrderInTransaction } from './order-recovery-core';
+import { confirmPaidInTransaction } from './payment-confirm-core';
 import type {
   ConfirmPaidResult,
   PaymentWebhookRepository,
@@ -252,141 +250,18 @@ export function createPrismaPaymentWebhookRepository(
     },
 
     async confirmPaid(input): Promise<ConfirmPaidResult> {
-      return client.$transaction(async (tx: any) => {
-        const [order, attempt] = await Promise.all([
-          tx.order.findUnique({
-            where: { id: input.orderId },
-            include: {
-              items: true,
-              user: { select: { email: true } },
-            },
-          }),
-          tx.paymentAttempt.findUnique({ where: { id: input.attemptId } }),
-        ]);
-
-        if (!order || !attempt || attempt.orderId !== order.id) {
-          return 'conflict';
-        }
-
-        if (
-          order.paymentStatus === 'PAID' &&
-          attempt.status === 'PAID' &&
-          order.paymentId === input.paymentIntentId &&
-          attempt.stripeSessionId === input.sessionId
-        ) {
-          await tx.webhookEvent.updateMany({
-            where: { eventId: input.eventId },
-            data: {
-              status: 'PROCESSED',
-              processedAt: input.now,
-              leaseExpiresAt: null,
-              lastError: null,
-            },
-          });
-          return 'already_confirmed';
-        }
-
-        if (
-          order.paymentStatus !== 'PENDING' ||
-          !['PENDING', 'CONFIRMED', 'PROCESSING'].includes(order.status) ||
-          (order.amountRefundedMinor ?? 0) > 0
-        ) {
-          return 'conflict';
-        }
-
-        const previousOrderStatus = order.status;
-        const attemptUpdated = await tx.paymentAttempt.updateMany({
-          where: {
-            id: attempt.id,
-            status: { in: ['CREATING', 'OPEN'] },
-            OR: [
-              { stripeSessionId: null },
-              { stripeSessionId: input.sessionId },
-            ],
-          },
-          data: {
-            status: 'PAID',
-            activeSlot: null,
-            stripeSessionId: input.sessionId,
-            stripePaymentIntentId: input.paymentIntentId,
-            failureCode: null,
-            lastError: null,
-            lastSyncedAt: input.now,
-          },
-        });
-        if (attemptUpdated.count !== 1) return 'conflict';
-
-        const orderUpdated = await tx.order.updateMany({
-          where: {
-            id: order.id,
-            paymentStatus: 'PENDING',
-            status: { in: ['PENDING', 'CONFIRMED', 'PROCESSING'] },
-          },
-          data: {
-            paymentStatus: 'PAID',
-            status: 'CONFIRMED',
-            paymentId: input.paymentIntentId,
-            paidAt: input.now,
-            needsReview: false,
-            needsReviewReason: null,
-          },
-        });
-        if (orderUpdated.count !== 1) {
-          throw new Error('ORDER_PAID_TRANSITION_CONFLICT');
-        }
-
-        await consumeReservationsInTransaction(tx, order.id);
-
-        await tx.orderTransition.create({
-          data: {
-            orderId: order.id,
-            actorType: 'stripe',
-            source: 'webhook',
-            action: 'PAYMENT_CONFIRMED',
-            reason: 'verified_stripe_session',
-            previousPaymentStatus: 'PENDING',
-            newPaymentStatus: 'PAID',
-            previousFulfillmentStatus: previousOrderStatus,
-            newFulfillmentStatus: 'CONFIRMED',
-            metadata: {
-              eventId: input.eventId,
-              attemptId: input.attemptId,
-              sessionId: input.sessionId,
-            },
-          },
-        });
-
-        await tx.outboxMessage.upsert({
-          where: { dedupeKey: `order-confirmed:${order.id}` },
-          create: {
-            orderId: order.id,
-            type: 'ORDER_CONFIRMED',
-            dedupeKey: `order-confirmed:${order.id}`,
-            recipientEmail: order.user?.email ?? null,
-            payload: {
-              orderNumber: order.orderNumber,
-              total: order.total?.toString
-                ? order.total.toString()
-                : String(order.total),
-              currency: order.currency,
-            },
-            status: 'PENDING',
-          },
-          update: {},
-        });
-
-        await tx.webhookEvent.updateMany({
-          where: { eventId: input.eventId },
-          data: {
-            status: 'PROCESSED',
-            processedAt: input.now,
-            leaseExpiresAt: null,
-            lastError: null,
-          },
-        });
-
-        return 'confirmed';
-      });
+      return client.$transaction(async (tx: any) =>
+        confirmPaidInTransaction(tx, {
+          eventId: input.eventId,
+          attemptId: input.attemptId,
+          orderId: input.orderId,
+          sessionId: input.sessionId,
+          paymentIntentId: input.paymentIntentId,
+          source: 'webhook',
+          reason: 'verified_stripe_session',
+          now: input.now,
+        })
+      );
     },
 
     async releaseExpired(input): Promise<ReleaseExpiredResult> {
