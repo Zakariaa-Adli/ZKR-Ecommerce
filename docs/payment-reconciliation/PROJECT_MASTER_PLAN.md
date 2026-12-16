@@ -120,3 +120,4 @@ Preserved as project history and not overwritten:
 
 - Batch A complete in code: F-01 and F-13 fixed, additive `consumedAt` migration added, shared PAID transaction, opt-in PostgreSQL integration test added. Real database execution remains blocked by unavailable disposable infrastructure.
 - Batch B complete in code: F-02/F-03/F-04/F-07 fixed with row-lock serialization, monotonic refund attachment, metadata race handling, local review propagation and an authorized admin refund server action (`refunds:write`).
+- Batch C complete in code: F-05/F-06/F-12 addressed with authoritative webhook release rules, outbox lease-token fencing and bounded requeue, reconciliation lease heartbeat/fencing, and honest at-least-once email delivery documentation.

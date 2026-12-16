@@ -80,5 +80,6 @@
 
 - Batch A committed at `966a13ed3546e8b9a195339ede3ca260e213bcec`: F-01 and F-13 fixed in code; additive `consumedAt` migration added; one shared PAID transaction; opt-in PostgreSQL integration test file added but NOT RUN on a database yet.
 - Batch B committed at `4dc4c8fa9d94385ec3ee9a8ceea803aee485fea2`: F-02/F-03/F-04/F-07 fixed in code (Order row-lock serialization, monotonic attachment, metadata race handling, review propagation, authenticated `adminRequestRefund` server action with `refunds:write`). Unit M5 now 10 passed; real PostgreSQL tests still NOT RUN.
+- Batch C committed at `0945f31`: F-05/F-06/F-12 fixed or documented in code (authoritative webhook release rules, outbox `leaseToken` fencing, bounded selected-row requeue, reconciliation lease heartbeat and ownership fencing; Resend delivery documented as at-least-once/best-effort). Migration `20261216040000_outbox_lease_token` adds nullable `leaseToken`. Unit M3 now 11, M6 7, M7 5; DB-A–DB-E remain skipped/not run.
 - Real PostgreSQL verification remains **NOT RUN / BLOCKED**: no disposable PostgreSQL server/client is installed here, and `.env.local` points to the Neon production host, which must not be used for tests.
 - M8 not started. Production untouched.

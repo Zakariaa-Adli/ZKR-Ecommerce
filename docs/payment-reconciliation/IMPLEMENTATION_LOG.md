@@ -234,3 +234,48 @@ Prepare real Stripe test-mode verification infrastructure/checklist without clai
 - `npm run test:m3`: 9 passed; `npm run test:m2`: 38 passed.
 - Real PostgreSQL integration tests remain not run (no disposable DB).
 - Code commit: `4dc4c8fa9d94385ec3ee9a8ceea803aee485fea2` (`fix(payments): serialize refunds and add authorized refund action`).
+
+## 2026-12-16 — Independent audit remediation Batch C
+
+### Findings verified
+
+- **F-05 confirmed:** outbox claim did not fence completion with a lease token, so a stale worker could overwrite a newly claimed row's status; dead-letter requeue selected and updated rows without a hard bounded selected set.
+- **F-06 confirmed:** Resend SDK 3.2.0 exposes no typed idempotency-key option, so exactly-once email delivery cannot be claimed. Delivery is at-least-once/best-effort.
+- **F-12 confirmed:** reconciliation had no lease renewal heartbeat and mutations/finish were not fenced by run ownership, so a paused worker could mutate or finish after lease loss.
+- Also hardened webhook unpaid release: only authoritative expired Sessions or async-failed complete/unpaid Sessions release orders; open/uncertain Sessions go to review instead of releasing stock.
+
+### Implementation
+
+- Added nullable `OutboxMessage.leaseToken` (`prisma/schema.prisma`) and additive migration `20261216040000_outbox_lease_token`.
+- `payment-outbox-repository.ts` writes a per-claim UUID token; `markSent`/`markFailed` are conditional on status plus token and return `STALE`/`false` when stale. `payment-outbox.ts` accepts and passes the token and ignores stale completions.
+- `operational-repository.ts` requeues dead-letter outbox in a transaction: bounded `findMany` selection (clamped limit) then guarded `updateMany` by selected IDs, resetting attempts and clearing lease fields.
+- `payment-webhook.ts` release rules require `session.status === 'expired'` or (`checkout.session.async_payment_failed` with complete + unpaid); other states flag review with `SESSION_NOT_AUTHORITATIVELY_RELEASABLE`.
+- `reconciliation.ts` generates a UUID worker owner, renews the lease periodically and before mutations, treats lost leases as `ReconciliationLeaseLost` and stops/fails the run without further writes; `finishRun` includes owner and stale finishes do not overwrite newer runs. `reconciliation-repository.ts` verifies run ID/owner/unexpired lease inside mutation transactions and guards renew/finish/lease-sensitive operations.
+- Updated M3/M6/M7 unit tests and added DB-D/DB-E integration coverage (not executed without disposable PostgreSQL).
+
+### Files changed
+
+- `prisma/schema.prisma`, `prisma/migrations/20261216040000_outbox_lease_token/migration.sql`
+- `src/lib/payment-outbox.ts`, `src/lib/payment-outbox-repository.ts`, `src/lib/operational-repository.ts`
+- `src/lib/payment-webhook.ts`, `src/lib/reconciliation.ts`, `src/lib/reconciliation-repository.ts`
+- `tests/payment-m3.test.ts`, `tests/payment-m6.test.ts`, `tests/payment-m7.test.ts`, `tests/payment-db.integration.test.ts`
+
+### Validation
+
+- `npx prisma validate`: PASS.
+- `npx prisma generate`: PASS (Prisma Client 5.14.0).
+- `npx tsc --noEmit`: PASS.
+- `npm run test:m1`: 11 passed.
+- `npm run test:m2`: 38 passed.
+- `npm run test:recovery`: 3 passed.
+- `npm run test:m3`: 11 passed.
+- `npm run test:m4`: 6 passed.
+- `npm run test:m5`: 10 passed.
+- `npm run test:m6`: 7 passed.
+- `npm run test:m7`: 5 passed.
+- `npm run test:payments:db`: 5 skipped (no disposable PostgreSQL URL; configured Neon production URL was not used).
+- Code commit: `0945f31` (`fix(payments): fence outbox and reconciliation leases`). Documentation follow-up commit records and pushes this result.
+
+### Migration impact
+
+- `20261216040000_outbox_lease_token` is additive and adds nullable `outbox_messages.leaseToken`; no backfill. Real PostgreSQL execution of DB-D/DB-E remains NOT RUN.

@@ -7,14 +7,14 @@ Never run migration, reset, seed, payment or refund commands against production 
 ## Offline test commands
 
 ```bash
-npm run test:m1          # payment data foundation (10 tests)
+npm run test:m1          # payment data foundation (11 tests)
 npm run test:m2          # checkout M2/M2.1 (38 tests)
 npm run test:recovery    # reservation/release transaction helpers (3 tests)
-npm run test:m3          # webhook inbox, strict verification, outbox (9 tests)
+npm run test:m3          # webhook inbox, strict verification, outbox (11 tests)
 npm run test:m4          # admin transitions and reservation guards (6 tests)
-npm run test:m5          # refund lifecycle (7 tests)
-npm run test:m6          # reconciliation worker and auth helper (5 tests)
-npm run test:m7          # logging, rate limit, health snapshot, recovery (4 tests)
+npm run test:m5          # refund lifecycle (10 tests)
+npm run test:m6          # reconciliation worker and auth helper (7 tests)
+npm run test:m7          # logging, rate limit, health snapshot, recovery (5 tests)
 npm test                 # base security/policy suite (62 tests)
 ```
 
@@ -41,6 +41,8 @@ npx prisma generate
 - `20261216000000_m2_1_active_checkout_slot`
 - `20261216010000_m5_refund_idempotency` (adds nullable unique `refunds.idempotencyKey`)
 - `20261216020000_m6_reconciliation_lease` (adds lease columns and partial unique index on `reconciliation_runs(jobName) WHERE status = 'RUNNING'`)
+- `20261216030000_m1_consumed_at` (adds nullable `inventory_reservations.consumedAt`)
+- `20261216040000_outbox_lease_token` (adds nullable `outbox_messages.leaseToken`)
 
 Apply only to an approved disposable PostgreSQL database, for example:
 
@@ -66,7 +68,9 @@ npm run test:payments:db
 
 Without those variables the suite reports tests as skipped. A skipped result is not PostgreSQL verification.
 
-Current integration coverage in `tests/payment-db.integration.test.ts` (all skipped without a disposable DB): DB-A PAID confirmation/rollback/idempotency, DB-B concurrent refund reservation, DB-C refund attachment monotonicity/conflict and webhook-before-attachment metadata race.
+Current integration coverage in `tests/payment-db.integration.test.ts` (all skipped without a disposable DB): DB-A PAID confirmation/rollback/idempotency, DB-B concurrent refund reservation, DB-C refund attachment monotonicity/conflict and webhook-before-attachment metadata race, DB-D outbox lease-token fencing/reclaim, DB-E reconciliation lease renewal/takeover/fencing and bounded dead-letter requeue.
+
+Email delivery note: outbox lease fencing prevents stale workers from marking rows sent/failed, but Resend SDK 3.2.0 has no typed idempotency-key option. A crash after provider acceptance and before `markSent` can resend on retry; treat delivery as **at-least-once/best-effort**, not exactly-once.
 
 ## Operational endpoints and secrets
 

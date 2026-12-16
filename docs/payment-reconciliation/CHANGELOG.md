@@ -11,3 +11,4 @@
 - Published implementation and operational documentation to `origin/master` (`3f2160b`).
 - Independent audit remediation Batch A: unified webhook/reconciliation PAID transaction, added nullable `InventoryReservation.consumedAt` migration, added opt-in real PostgreSQL integration suite (`966a13e`).
 - Independent audit remediation Batch B: serialized refund creation/apply with Order row locks, monotonic attachment and metadata webhook race handling, refund review propagation, and authenticated `adminRequestRefund` server action with `refunds:write` (`4dc4c8f`).
+- Independent audit remediation Batch C: authoritative webhook release rules, outbox lease-token fencing and bounded dead-letter requeue, reconciliation lease heartbeat/fencing, and documented at-least-once email delivery (`0945f31`).

@@ -85,3 +85,13 @@ This file records implementation decisions and reasons. Earlier decisions remain
 **Reason:** Application-level pre-insert sums are not safe under concurrent PostgreSQL transactions, and delayed attachment must not erase a webhook-applied success.
 
 **Authorization:** Admin refunds use a dedicated `refunds:write` permission through `requirePermission` in a server action. The client cannot supply actor identity. Authorization runs before input validation and before Stripe.
+
+## ADR-013 — Lease fencing, bounded requeue and authoritative release rules (2026-12-16 remediation)
+
+**Decision:** Outbox claims write a unique `leaseToken`; completion/failure updates are guarded by the same token and return stale outcomes instead of overwriting a newer lease. Dead-letter requeue selects at most the clamped limit inside one transaction and updates only those selected rows, clearing lease fields. Reconciliation renews its lease on a heartbeat and before mutations; every mutation checks run ID, owner and unexpired lease inside the transaction, and stale workers cannot renew, mutate or finish a newer run. Webhooks release unpaid orders only for an expired Session or an async-failed Session with `status='complete'` and `payment_status='unpaid'`; uncertain/open sessions go to review.
+
+**Reason:** Without fencing, an expired worker can overwrite a re-claimed row, a large requeue can process unbounded rows, a paused reconciliation worker can mutate state after losing its lease, and a non-authoritative session state can release inventory incorrectly.
+
+**Migration impact:** Additive migration `20261216040000_outbox_lease_token` adds nullable `outbox_messages.leaseToken`. No data backfill is required; old tokens are not used for new claims.
+
+**Email delivery guarantee (F-06):** Resend SDK 3.2.0 exposes no typed idempotency-key option (`CreateEmailRequestOptions`/`PostOptions` only expose `query`). Lease fencing reduces double sends after stale workers, but provider delivery remains **at-least-once/best-effort**, not exactly-once. Documentation and operations must not claim exactly-once delivery.
