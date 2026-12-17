@@ -78,7 +78,7 @@ This file records implementation decisions and reasons. Earlier decisions remain
 
 **Supersedes:** Duplicate webhook confirmation implementation noted in the M3 implementation log.
 
-## ADR-012 — Refund row locking, monotonic attachment and dedicated permission (2026-12-16 remediation)
+## ADR-012 — Refund row locking, monotonic attachment and dedicated permission (2026-12-16 remediation, F-02/F-03/F-04/F-07)
 
 **Decision:** Refund creation locks the Order row (`FOR UPDATE`) before validating pending/refunded totals and inserting. Refund apply also locks the Order row and re-reads. Attachment uses a pure monotonic decision: terminal states never downgrade, and conflicting Stripe refund IDs fail. Webhook-before-attachment may attach using verified Stripe metadata `refundDbId` only after matching local amount, currency, PaymentIntent and order, with no conflicting provider ID.
 
@@ -86,9 +86,9 @@ This file records implementation decisions and reasons. Earlier decisions remain
 
 **Authorization:** Admin refunds use a dedicated `refunds:write` permission through `requirePermission` in a server action. The client cannot supply actor identity. Authorization runs before input validation and before Stripe.
 
-## ADR-013 — Lease fencing, bounded requeue and authoritative release rules (2026-12-16 remediation)
+## ADR-013 — Lease fencing, bounded requeue and authoritative release rules (2026-12-16 remediation, F-05/F-06/F-08/F-12)
 
-**Decision:** Outbox claims write a unique `leaseToken`; completion/failure updates are guarded by the same token and return stale outcomes instead of overwriting a newer lease. Dead-letter requeue selects at most the clamped limit inside one transaction and updates only those selected rows, clearing lease fields. Reconciliation renews its lease on a heartbeat and before mutations; every mutation checks run ID, owner and unexpired lease inside the transaction, and stale workers cannot renew, mutate or finish a newer run. Webhooks release unpaid orders only for an expired Session or an async-failed Session with `status='complete'` and `payment_status='unpaid'`; uncertain/open sessions go to review.
+**Decision:** Outbox claims write a unique `leaseToken`; completion/failure updates are guarded by the same token and return stale outcomes instead of overwriting a newer lease. Dead-letter requeue selects at most the clamped limit inside one transaction with `SELECT ... LIMIT $1 FOR UPDATE SKIP LOCKED` and updates only those selected rows with a guarded `updateMany`, clearing lease fields. Reconciliation renews its lease on a heartbeat and before mutations; every mutation checks run ID, owner and unexpired lease inside the transaction, and stale workers cannot renew, mutate or finish a newer run. Webhooks release unpaid orders only for an expired Session or an async-failed Session with `status='complete'` and `payment_status='unpaid'`; uncertain/open sessions go to review.
 
 **Reason:** Without fencing, an expired worker can overwrite a re-claimed row, a large requeue can process unbounded rows, a paused reconciliation worker can mutate state after losing its lease, and a non-authoritative session state can release inventory incorrectly.
 
@@ -96,13 +96,13 @@ This file records implementation decisions and reasons. Earlier decisions remain
 
 **Email delivery guarantee (F-06):** Resend SDK 3.2.0 exposes no typed idempotency-key option (`CreateEmailRequestOptions`/`PostOptions` only expose `query`). Lease fencing reduces double sends after stale workers, but provider delivery remains **at-least-once/best-effort**, not exactly-once. Documentation and operations must not claim exactly-once delivery.
 
-## ADR-014 — Explicit Stripe mode and fail-closed configuration (2026-12-16 remediation, F-11)
+## ADR-014 — Explicit Stripe mode and fail-closed configuration (2026-12-16 remediation; F-11)
 
 **Decision:** `expectedStripeLivemodeWithConfig()` requires `STRIPE_EXPECTED_MODE=test|live`, requires a present secret key and known test/live prefixes for secret and publishable keys, and rejects a mode mismatch. Checkout flags the attempt/order for review with `STRIPE_MODE_CONFIG_<reason>`; webhook and reconciliation routes return 503. Mode is never guessed from a key prefix on these paths.
 
 **Reason:** Key-prefix guessing can silently accept live events in a test deployment or test events in a live deployment. Explicit configuration and fail-closed errors are auditable and safer.
 
-## ADR-015 — Shared Redis operational rate limits and bounded request bodies (2026-12-16 remediation, F-09/F-14)
+## ADR-015 — Shared Redis operational rate limits and bounded request bodies (2026-12-16 remediation, F-09/F-15)
 
 **Decision:** Operational endpoints (`health`, `metrics`, `recovery`, `reconciliation`) use a Redis fixed-window limiter with one atomic Lua script (`INCR`, `PEXPIRE`, `PTTL`). Production fails closed with 503 when Redis is missing or errors; non-production falls back to an in-memory limiter. Client IP is taken only from the explicitly configured `OPERATIONAL_CLIENT_IP_HEADER`; `x-forwarded-for`, `x-real-ip` and `forwarded` are never trusted. Each endpoint has separate pre-auth and post-auth buckets. Webhook and internal JSON routes read bodies through `readBoundedTextBody` with byte limits (256 KiB webhook, 16 KiB internal), returning 413 for oversized bodies and 415 for non-JSON non-empty bodies while preserving the raw Stripe webhook body.
 
@@ -110,10 +110,22 @@ This file records implementation decisions and reasons. Earlier decisions remain
 
 **Operational note:** Set `REDIS_URL` in production and set `OPERATIONAL_CLIENT_IP_HEADER` only to a header overwritten by a trusted proxy. Without these, limits share one `unknown-client` bucket or fail closed as designed.
 
-## ADR-016 — Database CHECK constraints with NOT VALID rollout (2026-12-16 remediation, F-10)
+## ADR-016 — Database CHECK constraints with NOT VALID rollout (2026-12-16 remediation; F-10)
 
 **Decision:** Add five `NOT VALID` CHECK constraints (`refunds.amountMinor > 0`, `orders.amountRefundedMinor >= 0`, `inventory_reservations.quantity > 0`, `products.stock >= 0`, `product_variants.stock >= 0`) in additive migration `20261216050000_payment_invariants`. Historical rows are not scanned; new writes are enforced. Operators run documented prechecks first and validate constraints after cleanup. Apply with `prisma migrate deploy` only.
 
 **Reason:** Application-only checks can be bypassed by other writers or bugs, while validating constraints immediately could fail on legacy data. Prisma does not model CHECK constraints or the M6 partial unique index, so `migrate dev`/`db push` risk drift or constraint removal.
 
-**Migration rehearsal:** NOT RUN in this environment because no disposable PostgreSQL target is available; production is forbidden for tests.
+**Migration rehearsal (2026-12-17):** PASS on disposable PostgreSQL 19. Clean database applied all 9 migrations in order; legacy database rehearsal applied migrations 1–8, inserted invalid rows, applied migration 9, retained historical rows with `convalidated=false`, rejected new invalid writes with SQLSTATE `23514`, confirmed prechecks detected rows, and validated all 5 constraints successfully (`convalidated=true`) while invalid writes stayed rejected. Production was never used.
+
+## ADR-017 — Email provider error redaction (2026-12-17, F-14)
+
+**Decision:** `email.ts` exports `describeEmailFailure` and logs only provider name plus a safe `errorCode` derived from provider error `code` or `name` (never raw messages, payloads, headers or recipients). `structured-logger.ts` additionally redacts exact recipient keys (`to`, `cc`, `bcc`, `from`, `replyTo`, `recipient`, `recipientEmail`) and email-like values in all serialized paths.
+
+**Reason:** Provider failures can embed recipient addresses, request headers, API keys or provider payloads. Operators need stable diagnostic codes without leaking personal data or credentials. Verified by M7 redaction tests.
+
+## ADR-018 — Test-only PostgreSQL driver adapter and lazy Prisma default clients (2026-12-17)
+
+**Decision:** Keep production runtime code unchanged while allowing `tests/payment-db.integration.test.ts` to run against real PostgreSQL when native Prisma engines are blocked by Windows Application Control. Test-only env vars select a temporary generated WASM driver-adapter client in the temp folder (`PAYMENT_DB_USE_PG_DRIVER=1`, `PAYMENT_DB_GENERATED_CLIENT`, `PAYMENT_DB_PG_ADAPTER_MODULE`); the suite still refuses any URL matching process `DATABASE_URL`/`DIRECT_URL` and skips 8 tests without integration env. Payment repositories load the default Prisma client lazily so injected test clients never initialise the native engine as a side effect.
+
+**Reason:** Real PostgreSQL concurrency and migration evidence is mandatory; mocked tests cannot replace it. The workaround is test-only, and a rerun without the adapter is still required on an unrestricted environment before M8 sign-off.

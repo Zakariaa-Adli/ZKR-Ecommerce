@@ -19,15 +19,15 @@ Preserved as project history and not overwritten:
 
 | Batch | Scope | Status |
 |---|---|---|
-| M1 | Payment data foundation, additive schema and migration | Completed and committed; migration not applied anywhere |
+| M1 | Payment data foundation, additive schema and migration | Completed and committed; migration chain rehearsed on disposable PostgreSQL 19; production not applied |
 | M2 | Idempotent checkout and Stripe Session persistence | Completed and committed |
 | M2.1 | Audit corrections: alternate release paths, lookup grace, server active slot, strict verification | Completed and committed |
-| M3 | Durable webhook inbox, strict verification, atomic PAID, transactional outbox, async email retries | Completed with offline tests; real Stripe test-mode verification is M8 |
-| M4 | Reservation consumption/release guards and admin fulfillment policy/audit | Completed with offline tests |
-| M5 | Refund records, partial/full logic, idempotency, verified refund events, audit/outbox | Completed with offline tests; no real refunds issued |
-| M6 | Bounded reconciliation worker, database lease and secret-protected schedule endpoint | Completed with offline tests |
-| M7 | Structured logs, metrics/health, dead-letter visibility, recovery controls, rate limiting | Completed with offline tests |
-| M8 | Real Stripe test-mode verification | **BLOCKED BY EXTERNAL CREDENTIALS**; offline mocks implemented and checklist documented |
+| M3 | Durable webhook inbox, strict verification, atomic PAID, transactional outbox, async email retries | Completed; offline and real PostgreSQL tests pass; real Stripe test-mode verification is M8 |
+| M4 | Reservation consumption/release guards and admin fulfillment policy/audit | Completed; offline and real PostgreSQL tests pass |
+| M5 | Refund records, partial/full logic, idempotency, verified refund events, audit/outbox | Completed; offline and real PostgreSQL tests pass; no real refunds issued |
+| M6 | Bounded reconciliation worker, database lease and secret-protected schedule endpoint | Completed; offline and real PostgreSQL lease tests pass |
+| M7 | Structured logs, metrics/health, dead-letter visibility, recovery controls, rate limiting | Completed; offline tests pass (Redis mocked) |
+| M8 | Real Stripe test-mode verification | **NOT READY FOR M8**; build blocked by local Prisma engine policy and external Stripe test credentials/webhook forwarding not provided |
 
 ## Batch dependencies
 
@@ -102,18 +102,19 @@ Preserved as project history and not overwritten:
 
 ## Current limitations and unresolved risks
 
-- M8 real Stripe test-mode verification has not been performed because authorized test credentials and webhook infrastructure are unavailable.
-- No disposable approved PostgreSQL target was available here; all new M3–M7 tests are mocked/in-memory, not database integration tests. Prisma runtime engine was also blocked by Windows Application Control in this environment.
-- Production migrations are intentionally not applied; all additive migrations (`20261215000000` through `20261216050000`) remain unapplied outside disposable testing. `prisma migrate deploy` is the only supported apply command because Prisma does not model CHECK constraints or the M6 partial unique index.
-- Production build was not completed because static generation needs a reachable build-time database.
+- **M8 real Stripe test-mode verification has not been performed** because authorized test credentials, webhook forwarding and a completed production build are unavailable.
+- Real PostgreSQL verification and full migration rehearsal were completed on 2026-12-17 with disposable PostgreSQL 19 (8/8 DB tests pass; legacy rehearsal pass). Native Prisma engines were blocked by Windows Application Control, so the DB suite used a test-only WASM driver adapter; production runtime code is unchanged.
+- Production build compiled but static export failed because the Application Control policy blocked the Prisma engine DLL (`/about`, `/sitemap.xml`). Build is NOT VERIFIED on this machine.
+- Production migrations are intentionally not applied; all additive migrations (`20261215000000` through `20261216050000`) remain applied only to disposable test databases. `prisma migrate deploy` is the only supported apply command because Prisma does not model CHECK constraints or the M6 partial unique index. The deferred duplicate `orders.paymentId` unique index remains pending a clean precheck.
+- Redis shared rate limiting is verified by unit tests with a mocked Redis client; no live Redis server integration test was run.
 - `tests/stripe.webhook.test.ts` is a legacy DB/build HTTP test that asserts pre-M3 behavior; it is explicitly opt-in via `STRIPE_TEST_MODE_E2E=1` and must be rewritten/verified under M8 before claiming pass.
-- No browser end-to-end test was run.
+- No browser end-to-end test was run; admin refund UI exposure and refund restock UX remain follow-ups.
 
 ## Next actions
 
-1. Provide authorized Stripe test-mode credentials and a disposable PostgreSQL test database.
-2. Apply migrations to the disposable database, generate client, and verify real concurrency/reservation/refund behavior.
-3. Follow M8 checklist in `TESTING_AND_OPERATIONS.md`; update/rewrite legacy HTTP test; record verified results.
+1. Run on an environment where the Prisma engine is permitted so `npm run build` succeeds.
+2. Provide authorized Stripe test-mode credentials, test webhook secret and forwarding; apply migrations to a fresh disposable database on that environment and run `npm run test:payments:db` without the WASM test workaround.
+3. Follow M8 checklist in `TESTING_AND_OPERATIONS.md`; update/rewrite legacy HTTP test and record verified results; test with real Redis if available.
 4. Only after approval and backup, plan production migration deployment and scheduler configuration.
 
 ## Audit remediation progress
@@ -121,5 +122,6 @@ Preserved as project history and not overwritten:
 - Batch A complete in code: F-01 and F-13 fixed, additive `consumedAt` migration added, shared PAID transaction, opt-in PostgreSQL integration test added. Real database execution remains blocked by unavailable disposable infrastructure.
 - Batch B complete in code: F-02/F-03/F-04/F-07 fixed with row-lock serialization, monotonic refund attachment, metadata race handling, local review propagation and an authorized admin refund server action (`refunds:write`).
 - Batch C complete in code: F-05/F-06/F-12 addressed with authoritative webhook release rules, outbox lease-token fencing and bounded requeue, reconciliation lease heartbeat/fencing, and honest at-least-once email delivery documentation.
-- Batch D complete in code: F-09/F-11/F-14 addressed with Redis atomic operational rate limiting and production fail-closed 503 behavior, explicit `STRIPE_EXPECTED_MODE` validation wired into checkout/webhook/reconciliation, and bounded JSON body limits (413/415). Email failure logging is structured and redacted (`8e942a6`, `8d240b6`).
-- Batch E complete in code: F-10 addressed with additive `NOT VALID` CHECK constraints migration `20261216050000_payment_invariants`, skipped-without-DB DB-F integration tests, and documented precheck SQL/runbook. Real PostgreSQL rehearsal remains NOT RUN (`85c6ecf`).
+- Batch D complete in code: F-09 (shared Redis rate limits, production fail-closed), F-11 (explicit Stripe mode) and F-15 (bounded request bodies/content-type, 413/415) addressed (`8d240b6`); F-14 email provider error redaction was added with structured logging (`8e942a6`) and hardened in Batch F (`f9cb500`).
+- Batch E complete in code: F-10 addressed with additive `NOT VALID` CHECK constraints migration `20261216050000_payment_invariants`, DB-F integration tests, and documented precheck SQL/runbook (`85c6ecf`).
+- Final verification / Batch F (`f9cb5001e2447f405a07a37dc7ace86568bdec68`): F-08 dead-letter requeue bounded with transactional `FOR UPDATE SKIP LOCKED` selection; F-14 email failure descriptions/recipient redaction hardened; DB-G webhook release and DB-H concurrent requeue/outbox tests added; lazy default Prisma client loading added in payment repositories. Real PostgreSQL 19 disposable verification: migration chain + legacy rehearsal PASS, DB-A–DB-H 8/8 PASS in two runs. Offline: M1 11, M2 38, recovery 3, M3 12, M4 6, M5 10, M6 7, M7 10, `npm test` 62, tsc/lint/prisma validate/generate PASS. Production build blocked at static export by Application Control engine policy. F-01–F-15 are PASS in code/tests with limitations recorded in `CURRENT_STATE.md`. M8 verdict: **NOT READY FOR M8** (build environment + external Stripe test credentials/webhook forwarding).

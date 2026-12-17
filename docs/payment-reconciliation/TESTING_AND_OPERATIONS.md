@@ -14,11 +14,11 @@ npm run test:m3          # webhook inbox, strict verification, outbox (12 tests)
 npm run test:m4          # admin transitions and reservation guards (6 tests)
 npm run test:m5          # refund lifecycle (10 tests)
 npm run test:m6          # reconciliation worker and auth helper (7 tests)
-npm run test:m7          # logging, rate limit, health snapshot, recovery (9 tests)
+npm run test:m7          # logging, rate limit, health snapshot, recovery, body/email redaction (10 tests)
 npm test                 # base security/policy suite (62 tests)
 ```
 
-All M3–M7 suites are **offline/mocked/in-memory**; they do not contact Stripe or PostgreSQL and do not prove database concurrency. `npm run test:stripe:offline` is gated behind M8 (`STRIPE_TEST_MODE_E2E=1`) and is not counted as passing.
+All M1–M7 suites are **offline/mocked/in-memory**; they do not contact Stripe or PostgreSQL and do not prove database concurrency. Real database concurrency is covered separately by `npm run test:payments:db` against a disposable PostgreSQL instance (see below). `npm run test:stripe:offline` is gated behind M8 (`STRIPE_TEST_MODE_E2E=1`) and is not counted as passing.
 
 ## TypeScript, lint and Prisma validation
 
@@ -35,7 +35,7 @@ npx prisma generate
 
 `prisma validate` checks only schema syntax/relationships. It does not apply migrations.
 
-## Migrations (all additive, unapplied)
+## Migrations (all additive; applied only to disposable test databases)
 
 - `20261215000000_m1_payment_data_foundation`
 - `20261216000000_m2_1_active_checkout_slot`
@@ -97,11 +97,15 @@ ALTER TABLE "products" VALIDATE CONSTRAINT "products_stock_nonnegative";
 ALTER TABLE "product_variants" VALIDATE CONSTRAINT "product_variants_stock_nonnegative";
 ```
 
-Migration rehearsal result: **NOT RUN**. No disposable PostgreSQL server/client is available in this environment, and the configured Neon database is production and must not be used. The M6 partial index and Batch E constraints therefore remain verified only by migration SQL review, not by execution.
+Migration rehearsal result (2026-12-17): **PASS** on disposable PostgreSQL 19 (embedded cluster on loopback `127.0.0.1:55432`, temporary data directory, databases `zkr_audit` and `zkr_legacy`; no Neon or `.env.local` use).
+
+- Clean database `zkr_audit`: all 9 migrations applied in order with `npx prisma migrate deploy`; `npx prisma migrate status` reported up to date. Inspection after deploy: 43 tables, 5 NOT VALID CHECK constraints all with `convalidated=false`, partial unique index `reconciliation_runs_single_running_job_key ON reconciliation_runs("jobName") WHERE status='RUNNING'`, and expected foreign keys/uniqueness constraints present.
+- Legacy rehearsal `zkr_legacy`: migrations 1–8 applied, then representative invalid legacy rows inserted (negative product stock -3/-2, negative `orders.amountRefundedMinor` -5, zero `refunds.amountMinor`, zero reservation quantity). Migration 9 (`20261216050000_payment_invariants`) applied successfully; invalid legacy rows were retained while `convalidated=false`; a new invalid update was rejected with PostgreSQL SQLSTATE `23514`; precheck SQL returned one row for each invalid condition. Cleanup plus `ALTER TABLE ... VALIDATE CONSTRAINT` for all five constraints succeeded (`convalidated=true`); invalid writes remained rejected afterward.
+- No historical migration was modified. No application/schema mismatch was found in the rehearsed chain.
 
 ## Database integration tests
 
-Use only an approved disposable PostgreSQL database. Verify the actual connection target before running. No approved disposable DB was available in this session, and the Prisma runtime engine was blocked by Windows Application Control here. Document real DB results separately from mocked tests.
+Use only an approved disposable PostgreSQL database. Verify the actual connection target before running. On 2026-12-17 a disposable PostgreSQL 19 cluster was started from temporary npm package `embedded-postgres@19.0.0-beta.20` under `C:/Users/admin/AppData/Local/Temp/zkr-pg` on loopback `127.0.0.1:55432` (databases `zkr_audit` and `zkr_legacy`). Isolation was verified in SQL (`current_database=zkr_audit`, user `postgres`, address `127.0.0.1/32`); no `.env.local` or Neon URL was used. Windows Application Control blocks the native Prisma engine DLL here, so integration tests used an optional test-only WASM driver-adapter client in the temp folder. Production runtime code was not changed; without those test env vars the suite skips.
 
 ### Payment PostgreSQL integration suite
 
@@ -115,9 +119,13 @@ npm run test:payments:db
 
 Without those variables the suite reports tests as skipped. A skipped result is not PostgreSQL verification.
 
-Current integration coverage in `tests/payment-db.integration.test.ts` (all 6 skipped without a disposable DB): DB-A PAID confirmation/rollback/idempotency, DB-B concurrent refund reservation, DB-C refund attachment monotonicity/conflict and webhook-before-attachment metadata race, DB-D outbox lease-token fencing/reclaim, DB-E reconciliation lease renewal/takeover/fencing and bounded dead-letter requeue, DB-F `NOT VALID` CHECK constraints rejecting invalid money/quantity/stock values.
+Current integration coverage in `tests/payment-db.integration.test.ts` (8 tests): DB-A PAID confirmation/consumption/rollback/idempotency; DB-B concurrent refund reservation; DB-C refund attachment monotonicity/conflict and concurrent webhook-before-attachment race; DB-D outbox lease-token fencing and expired-lease reclaim; DB-E reconciliation lease renewal/takeover/fencing and bounded dead-letter requeue; DB-F `NOT VALID` CHECK constraints rejecting invalid money/quantity/stock values; DB-G webhook release rules for open, paid, complete-unpaid, late-paid, duplicate and expired events; DB-H concurrent dead-letter requeues and concurrent outbox claims. Note: mission-requested DB-D inventory release is covered by project DB-G; operational workers by DB-D/DB-E/DB-H; schema invariants by DB-F.
 
-Email delivery note: outbox lease fencing prevents stale workers from marking rows sent/failed, but Resend SDK 3.2.0 has no typed idempotency-key option. A crash after provider acceptance and before `markSent` can resend on retry; treat delivery as **at-least-once/best-effort**, not exactly-once.
+Real PostgreSQL result (2026-12-17, `zkr_audit` after full migration chain): **8 passed, 0 failed, 0 skipped** in two consecutive runs. Without integration env: 8 skipped. Native Prisma engine remains blocked by Windows Application Control in this environment, so this evidence relies on the test-only WASM driver adapter; rerun on an unrestricted environment before M8 sign-off.
+
+Email delivery note (F-06): outbox lease fencing prevents stale workers from marking rows sent/failed and DB-D/DB-H verify token fencing and concurrent claiming. Resend SDK 3.2.0 has no typed idempotency-key option. A crash after provider acceptance and before `markSent` can resend on retry; treat delivery as **at-least-once/best-effort**, not exactly-once. Recovery: confirm provider delivery status for the order/recipient before requeueing a stale/dead-letter confirmation email; never assume the first attempt failed just because local `markSent` is missing.
+
+Email redaction note (F-14): `describeEmailFailure` logs only safe error code/name, and the structured logger redacts recipient keys (`to`, `cc`, `bcc`, `from`, `replyTo`, `recipient`, `recipientEmail`) and email-like values. Raw provider errors, headers and recipient data must not be written to logs.
 
 ## Operational endpoints and secrets
 
@@ -181,8 +189,18 @@ Optional `"id":"<outboxId>"` targets one message. The message returns to PENDING
 
 2. **Webhook retries**: failed events with `nextAttemptAt` become claimable on Stripe redelivery or replay. Stale PROCESSING leases are released to FAILED by reconciliation. Dead-letter webhook events require inspecting diagnostics and authoritative Stripe objects; resend from Stripe dashboard/CLI only after confirmation. No automatic financial correction is performed.
 3. **Needs-review payment/refund records**: inspect Stripe Session/PaymentIntent/Refund IDs and local transitions before any manual correction. Do not change orders directly without audit and backup.
-4. **Outbox delivery failures**: fix provider/configuration and requeue; outbox dedupe key prevents duplicate confirmation rows.
+4. **Outbox delivery failures**: fix provider/configuration and requeue; outbox dedupe key prevents duplicate confirmation rows. Remember delivery is at-least-once: after a worker crash between provider acceptance and local success recording, check provider delivery logs before resending.
 5. **Stale reconciliation run**: expired lease is reclaimed on next run; verify no long-running worker remains.
+
+## Final validation summary (2026-12-17)
+
+- `npx tsc --noEmit`: PASS.
+- `npm run lint`: PASS.
+- `npx prisma validate` with dummy localhost URLs: PASS.
+- `npx prisma generate`: PASS (default client regenerated).
+- `npm run test:m1` 11, `test:m2` 38, `test:recovery` 3, `test:m3` 12, `test:m4` 6, `test:m5` 10, `test:m6` 7, `test:m7` 10, `npm test` 62: all passed.
+- `npm run test:payments:db` with disposable PostgreSQL and test WASM adapter: 8 passed in two runs; without env: 8 skipped.
+- `npm run build` with explicit disposable DB and dummy Stripe test env: compiled, then FAILED at static export (`/about`, `/sitemap.xml`) because the Application Control policy blocked `query_engine-windows.dll.node`. Production build is NOT VERIFIED on this machine.
 
 ## M8 Stripe test-mode setup (BLOCKED until external credentials supplied)
 

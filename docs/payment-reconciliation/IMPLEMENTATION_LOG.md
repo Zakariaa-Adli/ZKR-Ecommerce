@@ -354,3 +354,52 @@ Prepare real Stripe test-mode verification infrastructure/checklist without clai
 ### Migration impact
 
 - `20261216050000_payment_invariants`: additive `NOT VALID` constraints only. Validate later after historical cleanup with `ALTER TABLE ... VALIDATE CONSTRAINT ...`. Duplicate `orders.paymentId` unique indexing remains deferred until the precheck returns zero rows.
+
+## 2026-12-17 — Final verification, Batch F fixes, PostgreSQL integration and migration rehearsal
+
+### Original finding ID correction
+
+Earlier entries in this log used shifted labels for some findings (for example F-14 for bounded request bodies). The original audit mapping used below is authoritative: F-05 unsafe `async_payment_failed` release; F-06 transactional email outbox delivery/fencing; F-08 dead-letter requeue limit (bounded database selection and row locking); F-14 email provider error redaction; F-15 request content-type/body-size. F-08 is the dead-letter requeue finding, not the earlier Batch C wording; F-14 is email error redaction.
+
+### Code verified and changed (`f9cb5001e2447f405a07a37dc7ace86568bdec68`)
+
+- **F-08:** `src/lib/operational-repository.ts:119-133` now selects dead-letter rows inside a transaction with `SELECT id ... LIMIT $1 FOR UPDATE SKIP LOCKED` and updates only selected IDs with a guarded `updateMany`, clearing lease fields inside the same transaction. Requested limit is enforced by database selection/update, not only API clamping. Updated M7 repository test asserts the locked bounded SQL; real PostgreSQL DB-H runs two concurrent requeues and verifies limits and no duplicate processing.
+- **F-14:** `src/lib/email.ts` exports `describeEmailFailure` and logs only provider plus safe error code/name. `src/lib/structured-logger.ts:4,9` adds exact recipient key redaction (`to|cc|bcc|from|replyTo|recipient|recipientEmail`) and email-like value redaction. New M7 test covers representative provider errors, nested headers/request objects, credentials and recipients without exposing raw provider data.
+- **Test/runtime support:** payment repositories (`operational`, `refund`, `reconciliation`, `payment-outbox`, `payment-webhook`) load the default Prisma client lazily so injected test clients do not initialise the native engine. Test-only PostgreSQL WASM driver-adapter mode added to `tests/payment-db.integration.test.ts` (production runtime untouched). DB-G covers webhook release rules (open, paid, complete-unpaid, late-paid, duplicate, expired); DB-H covers concurrent dead-letter requeues and concurrent outbox claims. DB-C adds concurrent attach+webhook coverage.
+
+### Independent finding verification (actual implementation inspected)
+
+- **F-01 PASS:** `src/lib/payment-confirm-core.ts:24`, `src/lib/payment-webhook-repository.ts:265`, `src/lib/reconciliation-repository.ts:191`, migration `20261216030000_m1_consumed_at`; real PostgreSQL DB-A passes (consume once, idempotency, rollback).
+- **F-02 PASS:** `src/lib/refund-repository.ts:58-88` locks Order `FOR UPDATE` before checking pending/refunded totals, retries serialization/deadlock up to 3 attempts; real PostgreSQL DB-B concurrent refunds cannot exceed balance.
+- **F-03 PASS:** `src/lib/refund-policy.ts:111-139` monotonic attachment; `src/lib/refund-repository.ts:318+` row-locks refund and handles webhook-before-attachment; real PostgreSQL DB-C passes concurrent attach/webhook and conflict/no-downgrade checks.
+- **F-04 PASS:** `src/lib/permissions.ts:25,47,57,68` (`refunds:write`), `src/services/admin-refund.service.ts:16` (`requirePermission('refunds:write')`), `src/lib/admin-refund.ts`; M5 test proves authorization before input/Stripe and actor propagation into refund/OrderTransition audit. No admin UI form/browser test.
+- **F-05 PASS:** `src/lib/payment-webhook.ts:720-732` releases only expired Session or async-failed complete/unpaid Session; open/paid/uncertain flag review. Real PostgreSQL DB-G covers event states and ordering, including late paid Session not overwriting released order and duplicate/out-of-order idempotency.
+- **F-06 PASS with documented limitation:** `src/lib/payment-outbox-repository.ts:62-131` unique per-claim `leaseToken`; `markSent`/`markFailed` guarded by status+token and return stale outcome; `src/lib/payment-outbox.ts` handles expiry/reclaim/retry/dead-letter. Real PostgreSQL DB-D and DB-H pass stale-worker fencing, lease reclaim and concurrent claims. Resend SDK 3.2.0 has no typed idempotency-key option: crash after provider acceptance before local `markSent` can resend; delivery is at-least-once/best-effort. Recovery procedure documented in `TESTING_AND_OPERATIONS.md` (check provider delivery before requeue).
+- **F-07 PASS:** `src/lib/payment-webhook-repository.ts:191-230` propagates needs-review to event, Refund (`NEEDS_REVIEW:<reason>`) and Order (`needsReview`); M5 verification failure test covers local refund/order IDs reaching review.
+- **F-08 PASS:** implementation and real PostgreSQL DB-H as described above.
+- **F-09 PASS (Redis mocked):** `src/lib/operational-rate-limit.ts:12,48-112` atomic Redis fixed-window Lua script; production missing/error Redis returns 503 `RATE_LIMIT_UNAVAILABLE`; M7 tests cover atomic script, fail-closed production, non-production fallback, trusted IP rejection and separate pre/post-auth buckets. No live Redis server test was available.
+- **F-10 PASS:** migration chain and legacy rehearsal on disposable PostgreSQL 19 (details below). Duplicate `orders.paymentId` unique index remains deferred pending precheck.
+- **F-11 PASS:** `src/lib/payment-verification.ts:56-68` explicit `STRIPE_EXPECTED_MODE=test|live` and key-mode validation; checkout flags review, webhook/reconciliation return 503; M3 tests cover missing/contradictory settings.
+- **F-12 PASS:** `src/lib/reconciliation.ts:267,283,637` heartbeat renewal before mutations and owner-guarded finish; `src/lib/reconciliation-repository.ts:135+` checks run ID/owner/unexpired lease in mutation transactions; M6 unit tests and real PostgreSQL DB-E pass renewal, stale-writer fencing, takeover and lease loss.
+- **F-13 PASS:** one `confirmPaidInTransaction` used by webhook and reconciliation; real PostgreSQL DB-A passes.
+- **F-14 PASS:** code/tests as above; M7 10 tests pass.
+- **F-15 PASS:** `src/lib/request-limits.ts:5-59` streams with hard byte limit, checks content-length, returns 413/415 and requires JSON content type; webhook route 256 KiB, recovery/reconciliation 16 KiB; M7 bounded body test passes.
+
+### Disposable PostgreSQL and migration rehearsal
+
+- Started disposable PostgreSQL 19 from temporary npm package `embedded-postgres@19.0.0-beta.20` in `C:/Users/admin/AppData/Local/Temp/zkr-pg` on loopback `127.0.0.1:55432`, data in temp, databases `zkr_audit` and `zkr_legacy`. Verified in SQL: `current_database=zkr_audit`, user `postgres`, address `127.0.0.1/32`; no Neon, `.env.local` or production connection used. Test env rejected any integration URL equal to `DATABASE_URL`/`DIRECT_URL`.
+- Clean `zkr_audit`: all 9 migrations applied in order with `npx prisma migrate deploy`; `prisma migrate status` up to date. Schema inspection: 43 tables, 5 NOT VALID CHECK constraints all `convalidated=false`, partial unique index `reconciliation_runs_single_running_job_key` present, expected FKs/uniques present. Application schema assumptions match.
+- Legacy `zkr_legacy`: migrations 1–8 applied, invalid legacy rows inserted (stock -3/-2, order amountRefundedMinor -5, refund amountMinor 0, reservation quantity 0), migration 9 applied retaining rows, new invalid update rejected with SQLSTATE `23514`, precheck SQL returned one row per condition, cleanup + `VALIDATE CONSTRAINT` for all 5 succeeded (`convalidated=true`) and invalid writes remained rejected. No historical migration modified.
+- Native Prisma engines (DLL and EXE) blocked by Windows Application Control on this host. Integration tests used a temporary generated WASM driver-adapter client, selected only by test-only env vars; production runtime code unchanged. Without those vars suite skips 8 tests.
+
+### Tests and build results
+
+- `npx tsc --noEmit`: PASS; `npm run lint`: PASS; `npx prisma validate` (dummy localhost URLs): PASS; `npx prisma generate`: PASS (default client regenerated).
+- Offline: `test:m1` 11, `test:m2` 38, `test:recovery` 3, `test:m3` 12, `test:m4` 6, `test:m5` 10, `test:m6` 7, `test:m7` 10, `npm test` 62 — all pass, 0 fail, 0 skipped.
+- Real PostgreSQL: `npm run test:payments:db` with disposable DB + WASM test adapter = 8/8 passed in two consecutive runs (DB-A..DB-H); without integration env = 8 skipped (expected guard). DB-B initially failed once because the restricted host blocked eager native Prisma client loading in `refund-repository`; fixed by lazy default-client loading, then two clean 8/8 runs.
+- `npm run build` with explicit disposable DB and dummy Stripe test env: compiled, then FAILED at static export (`/about`, `/sitemap.xml`) due Application Control blocking `query_engine-windows.dll.node`. Build NOT VERIFIED in this environment.
+
+### Git / push / readiness
+
+- Baseline `71d1f0b1119dc8e67610767d3a0670b765a402cb`; verification code commit `f9cb5001e2447f405a07a37dc7ace86568bdec68`; docs commit on top. Both pushed to `origin/master` on 2026-12-17; no force-push, no amend. Protected `public/logo.png` (deleted in user worktree) and `public/ZKR-Monochrome White.jpg` untouched and uncommitted.
+- M8 verdict: **NOT READY FOR M8** — all F-01–F-15 are PASS in code/tests with stated limitations, but production build is blocked on this machine and Stripe test credentials/webhook forwarding are not provided. Production remains untouched.
