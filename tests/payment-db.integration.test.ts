@@ -596,3 +596,83 @@ test('DB-E: reconciliation leases renew, fence stale writers, and bounded requeu
     await prisma.$disconnect();
   }
 });
+
+test('DB-F: NOT VALID check constraints reject invalid money, quantity and stock values', { skip }, async () => {
+  const prisma = makePrisma();
+  let fixture: Awaited<ReturnType<typeof createPaidFixture>> | null = null;
+  let variantId: string | null = null;
+  try {
+    fixture = await createPaidFixture(prisma);
+    await assert.rejects(
+      prisma.refund.create({
+        data: {
+          orderId: fixture.order.id,
+          paymentIntentId: `pi_audit_${fixture.run}`,
+          amountMinor: 0,
+          currency: 'USD',
+        },
+      })
+    );
+    await assert.rejects(
+      prisma.order.update({
+        where: { id: fixture.order.id },
+        data: { amountRefundedMinor: -1 },
+      })
+    );
+    await assert.rejects(
+      prisma.inventoryReservation.update({
+        where: { id: fixture.reservation.id },
+        data: { quantity: 0 },
+      })
+    );
+    await assert.rejects(
+      prisma.product.update({
+        where: { id: fixture.product.id },
+        data: { stock: -1 },
+      })
+    );
+    await assert.rejects(
+      prisma.productVariant.create({
+        data: {
+          name: 'Audit Variant Invalid',
+          sku: `AUDIT-VAR-${fixture.run}`,
+          price: 1,
+          stock: -1,
+          attributes: {},
+          productId: fixture.product.id,
+        },
+      })
+    );
+
+    const refund = await prisma.refund.create({
+      data: {
+        orderId: fixture.order.id,
+        paymentIntentId: `pi_audit_${fixture.run}`,
+        amountMinor: 1,
+        currency: 'USD',
+      },
+    });
+    assert.equal(refund.amountMinor, 1);
+    const variant = await prisma.productVariant.create({
+      data: {
+        name: 'Audit Variant Valid',
+        sku: `AUDIT-OK-${fixture.run}`,
+        price: 1,
+        stock: 1,
+        attributes: {},
+        productId: fixture.product.id,
+      },
+    });
+    variantId = variant.id;
+    const healthy = await prisma.order.findUniqueOrThrow({
+      where: { id: fixture.order.id },
+    });
+    assert.equal(healthy.amountRefundedMinor, 0);
+  } finally {
+    if (variantId) {
+      await prisma.productVariant.deleteMany({ where: { id: variantId } });
+    }
+    if (fixture) await cleanupFixture(prisma, fixture);
+    await prisma.$disconnect();
+  }
+});
