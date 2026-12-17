@@ -7,6 +7,7 @@ import {
   sanitizeLogFields,
 } from '../src/lib/structured-logger';
 import { InMemoryRateLimiter } from '../src/lib/rate-limit';
+import { describeEmailFailure } from '../src/lib/email';
 import {
   OperationalRedisRateLimiter,
   REDIS_FIXED_WINDOW_SCRIPT,
@@ -177,14 +178,14 @@ test('M7 operational snapshot reports health, degraded states and metrics withou
 });
 
 test('M7 real operational repository requeues only bounded selected rows and clears lease token', async () => {
-  let findArgs: any = null;
+  let queryArgs: any = null;
   let updateArgs: any = null;
   const tx = {
+    async $queryRawUnsafe(sql: string, ...params: any[]) {
+      queryArgs = { sql, params };
+      return [{ id: 'outbox_a' }, { id: 'outbox_b' }];
+    },
     outboxMessage: {
-      async findMany(args: any) {
-        findArgs = args;
-        return [{ id: 'outbox_a' }, { id: 'outbox_b' }];
-      },
       async updateMany(args: any) {
         updateArgs = args;
         return { count: 2 };
@@ -211,8 +212,9 @@ test('M7 real operational repository requeues only bounded selected rows and cle
     if (previousDatabaseUrl === undefined) delete process.env.DATABASE_URL;
     else process.env.DATABASE_URL = previousDatabaseUrl;
   }
-  assert.equal(findArgs.take, 2);
-  assert.equal(findArgs.where.status, 'DEAD_LETTER');
+  assert.match(queryArgs.sql, /FOR UPDATE SKIP LOCKED/);
+  assert.match(queryArgs.sql, /LIMIT \$1/);
+  assert.equal(queryArgs.params[0], 2);
   assert.deepEqual(updateArgs.where.id.in, ['outbox_a', 'outbox_b']);
   assert.equal(updateArgs.where.status, 'DEAD_LETTER');
   assert.equal(updateArgs.data.status, 'PENDING');
@@ -468,4 +470,47 @@ test('M7 bounded body reader rejects oversized or non-JSON payloads and keeps ra
   });
   assert.equal(empty.ok, true);
   if (empty.ok) assert.equal(empty.text, '');
+});
+
+test('M7 email failure descriptions expose only safe error codes and redact provider details', () => {
+  const providerError = {
+    name: 'validation_error',
+    code: 'invalid_to',
+    message: 'Recipient customer@example.invalid rejected for sk_test_secretvalue',
+    headers: { authorization: 'Bearer re_secret_value' },
+    statusCode: 422,
+  };
+  assert.equal(describeEmailFailure(providerError), 'invalid_to');
+  assert.equal(
+    describeEmailFailure({ name: 'rate_limit_exceeded', message: 'secret detail' }),
+    'rate_limit_exceeded'
+  );
+  assert.equal(describeEmailFailure(new Error('raw provider stack')), 'Error');
+  assert.equal(describeEmailFailure('raw string with secret'), 'UnknownError');
+
+  const lines: string[] = [];
+  const logger = createStructuredLogger({
+    sink: (line) => lines.push(line),
+    now: () => NOW,
+  });
+  logger.error('email.send_failed', {
+    provider: 'resend',
+    errorCode: describeEmailFailure(providerError),
+    rawError: providerError,
+    to: 'customer@example.invalid',
+    headers: { authorization: 'Bearer re_secret_value' },
+  });
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0].includes('customer@example.invalid'), false);
+  assert.equal(lines[0].includes('re_secret_value'), false);
+  assert.equal(lines[0].includes('sk_test_secretvalue'), false);
+  assert.equal(lines[0].includes('Recipient'), false);
+  const parsed = JSON.parse(lines[0]);
+  assert.equal(parsed.errorCode, 'invalid_to');
+  assert.equal(parsed.rawError.name, '[REDACTED]');
+  assert.equal(parsed.rawError.code, 'invalid_to');
+  assert.equal(parsed.rawError.message, '[REDACTED]');
+  assert.equal(parsed.rawError.headers.authorization, '[REDACTED]');
+  assert.equal(parsed.to, '[REDACTED]');
+  assert.equal(parsed.headers.authorization, '[REDACTED]');
 });

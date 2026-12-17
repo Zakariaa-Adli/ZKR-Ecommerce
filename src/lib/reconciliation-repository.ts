@@ -1,4 +1,4 @@
-import prismaClient from './prisma';
+import type prismaClient from './prisma';
 import {
   confirmPaidInTransaction,
 } from './payment-confirm-core';
@@ -12,6 +12,12 @@ import type {
 import type { RefundRecord } from './refund-service';
 
 type PrismaLike = typeof prismaClient;
+
+function getDefaultClient(): PrismaLike {
+  const loaded = require('./prisma') as { default?: PrismaLike };
+  if (!loaded.default) throw new Error('PRISMA_CLIENT_UNAVAILABLE');
+  return loaded.default;
+}
 
 function toAttemptRecord(attempt: any): ReconciliationAttempt {
   const order = attempt.order;
@@ -89,7 +95,7 @@ async function holdsLease(
 }
 
 export function createPrismaReconciliationRepository(
-  client: PrismaLike = prismaClient
+  client: PrismaLike = getDefaultClient()
 ): ReconciliationRepository {
   return {
     async acquireLease(input) {

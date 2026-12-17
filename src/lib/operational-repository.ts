@@ -1,10 +1,18 @@
-import prismaClient from './prisma';
+import type prismaClient from './prisma';
 import type {
   OperationalCounts,
   OperationalLatestRun,
 } from './operational-health';
 
 type PrismaLike = typeof prismaClient;
+
+function getDefaultClient(): PrismaLike {
+  // Loaded only when no client is injected, so tests and callers with an
+  // explicit client do not initialise the shared Prisma client.
+  const loaded = require('./prisma') as { default?: PrismaLike };
+  if (!loaded.default) throw new Error('PRISMA_CLIENT_UNAVAILABLE');
+  return loaded.default;
+}
 
 function toRecord(rows: Array<{ status: string; _count: { _all: number } }>): Record<string, number> {
   const record: Record<string, number> = {};
@@ -13,7 +21,7 @@ function toRecord(rows: Array<{ status: string; _count: { _all: number } }>): Re
 }
 
 export function createPrismaOperationalRepository(
-  client: PrismaLike = prismaClient
+  client: PrismaLike = getDefaultClient()
 ) {
   return {
     async ping(): Promise<boolean> {
@@ -105,16 +113,27 @@ export function createPrismaOperationalRepository(
     }): Promise<number> {
       const limit = Math.max(1, Math.min(100, Math.floor(input.limit || 1)));
       return client.$transaction(async (tx: any) => {
-        const candidates = await tx.outboxMessage.findMany({
-          where: {
-            status: 'DEAD_LETTER',
-            ...(input.id ? { id: input.id } : {}),
-          },
-          select: { id: true },
-          orderBy: [{ createdAt: 'asc' }],
-          take: limit,
-        });
-        const ids = candidates.map((row: { id: string }) => row.id);
+        // Lock only the bounded eligible rows. SKIP LOCKED lets concurrent
+        // requeue requests take different rows instead of waiting on locks.
+        const candidates: Array<{ id: string }> = input.id
+          ? await tx.$queryRawUnsafe(
+              `SELECT "id" FROM "outbox_messages"
+               WHERE "status" = 'DEAD_LETTER' AND "id" = $2
+               ORDER BY "createdAt" ASC
+               LIMIT $1
+               FOR UPDATE SKIP LOCKED`,
+              limit,
+              input.id
+            )
+          : await tx.$queryRawUnsafe(
+              `SELECT "id" FROM "outbox_messages"
+               WHERE "status" = 'DEAD_LETTER'
+               ORDER BY "createdAt" ASC
+               LIMIT $1
+               FOR UPDATE SKIP LOCKED`,
+              limit
+            );
+        const ids = candidates.map((row) => row.id);
         if (ids.length === 0) return 0;
         const result = await tx.outboxMessage.updateMany({
           where: {

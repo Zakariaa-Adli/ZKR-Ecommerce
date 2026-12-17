@@ -4,7 +4,9 @@ const SENSITIVE_KEY_PATTERN =
   /(email|mail|phone|address|name|token|secret|password|passwd|authorization|cookie|card|iban|ssn|credential|apikey|api_key|client_secret|signature|payment_method)/i;
 
 const SENSITIVE_VALUE_PATTERN =
-  /(sk_(live|test)_[A-Za-z0-9]+|whsec_[A-Za-z0-9]+|rk_(live|test)_[A-Za-z0-9]+|Bearer\s+\S+|postgres(ql)?:\/\/\S+)/;
+  /(sk_(live|test)_[A-Za-z0-9]+|whsec_[A-Za-z0-9]+|rk_(live|test)_[A-Za-z0-9]+|Bearer\s+\S+|postgres(ql)?:\/\/\S+|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/;
+
+const SENSITIVE_EXACT_KEY_PATTERN = /^(to|cc|bcc|from|replyTo|recipient|recipientEmail)$/i;
 
 export function redactString(value: string): string {
   const truncated = value.length > 500 ? `${value.slice(0, 500)}…` : value;
@@ -24,7 +26,7 @@ export function sanitizeLogFields(
   const safe: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(fields)) {
     if (value === undefined) continue;
-    if (SENSITIVE_KEY_PATTERN.test(key)) {
+    if (SENSITIVE_KEY_PATTERN.test(key) || SENSITIVE_EXACT_KEY_PATTERN.test(key)) {
       safe[key] = '[REDACTED]';
       continue;
     }

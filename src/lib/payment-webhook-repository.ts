@@ -1,4 +1,4 @@
-import prismaClient from './prisma';
+import type prismaClient from './prisma';
 import { releaseUnpaidOrderInTransaction } from './order-recovery-core';
 import { confirmPaidInTransaction } from './payment-confirm-core';
 import type {
@@ -11,6 +11,12 @@ import type {
 } from './payment-webhook';
 
 type PrismaLike = typeof prismaClient;
+
+function getDefaultClient(): PrismaLike {
+  const loaded = require('./prisma') as { default?: PrismaLike };
+  if (!loaded.default) throw new Error('PRISMA_CLIENT_UNAVAILABLE');
+  return loaded.default;
+}
 
 function toEventRecord(event: any): WebhookEventRecord {
   return {
@@ -74,7 +80,7 @@ const ATTEMPT_INCLUDE = {
 } as const;
 
 export function createPrismaPaymentWebhookRepository(
-  client: PrismaLike = prismaClient
+  client: PrismaLike = getDefaultClient()
 ): PaymentWebhookRepository {
   return {
     async recordEvent(input) {

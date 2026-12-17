@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { PrismaClient } from '@prisma/client';
 
 /**
@@ -33,7 +34,43 @@ const skip = !integrationUrl
 
 const NOW = new Date('2026-12-16T12:00:00.000Z');
 
-function makePrisma() {
+async function loadExport<T = any>(modulePath: string, name: string): Promise<T> {
+  const mod: any = await import(modulePath);
+  const value = mod?.[name] ?? mod?.default?.[name];
+  if (value === undefined) {
+    throw new Error(`Missing export ${name} from ${modulePath}`);
+  }
+  return value as T;
+}
+
+// Native Prisma engines may be unavailable in restricted environments. When
+// PAYMENT_DB_USE_PG_DRIVER=1, tests use a pre-generated driver-adapter client
+// (WASM query engine plus pg) without changing the production Prisma client.
+async function makePrisma(): Promise<PrismaClient> {
+  if (process.env.PAYMENT_DB_USE_PG_DRIVER === '1') {
+    const generatedClientPath = process.env.PAYMENT_DB_GENERATED_CLIENT;
+    const adapterModulePath = process.env.PAYMENT_DB_PG_ADAPTER_MODULE;
+    if (!generatedClientPath || !adapterModulePath) {
+      throw new Error(
+        'PAYMENT_DB_GENERATED_CLIENT and PAYMENT_DB_PG_ADAPTER_MODULE are required when PAYMENT_DB_USE_PG_DRIVER=1'
+      );
+    }
+    const adapterRequire = createRequire(adapterModulePath);
+    const { PrismaPg } = adapterRequire(adapterModulePath);
+    const { Pool } = adapterRequire('pg');
+    const generatedRequire = createRequire(generatedClientPath);
+    const { PrismaClient: GeneratedPrismaClient } =
+      generatedRequire(generatedClientPath);
+    const pool = new Pool({ connectionString: integrationUrl });
+    const adapter = new PrismaPg(pool);
+    const client = new GeneratedPrismaClient({ adapter }) as unknown as PrismaClient;
+    const disconnect = client.$disconnect.bind(client);
+    client.$disconnect = async () => {
+      await disconnect();
+      await pool.end().catch(() => undefined);
+    };
+    return client;
+  }
   return new PrismaClient({
     datasources: { db: { url: integrationUrl! } },
   });
@@ -141,8 +178,11 @@ async function cleanupFixture(
 }
 
 test('DB-A: shared PAID confirmation consumes reservations once and rolls back on failure', { skip }, async () => {
-  const prisma = makePrisma();
-  const { confirmPaidInTransaction } = await import('../src/lib/payment-confirm-core');
+  const prisma = await makePrisma();
+  const confirmPaidInTransaction = await loadExport(
+    '../src/lib/payment-confirm-core',
+    'confirmPaidInTransaction'
+  );
   let fixture: Awaited<ReturnType<typeof createPaidFixture>> | null = null;
   try {
     fixture = await createPaidFixture(prisma);
@@ -208,8 +248,11 @@ test('DB-A: shared PAID confirmation consumes reservations once and rolls back o
 });
 
 test('DB-B: concurrent refund reservation cannot exceed refundable balance', { skip }, async () => {
-  const prisma = makePrisma();
-  const { createPrismaRefundRepository } = await import('../src/lib/refund-repository');
+  const prisma = await makePrisma();
+  const createPrismaRefundRepository = await loadExport(
+    '../src/lib/refund-repository',
+    'createPrismaRefundRepository'
+  );
   let fixture: Awaited<ReturnType<typeof createPaidFixture>> | null = null;
   try {
     fixture = await createPaidFixture(prisma, 10000);
@@ -252,8 +295,11 @@ test('DB-B: concurrent refund reservation cannot exceed refundable balance', { s
 });
 
 test('DB-C: refund attachment is monotonic and handles webhook before attachment', { skip }, async () => {
-  const prisma = makePrisma();
-  const { createPrismaRefundRepository } = await import('../src/lib/refund-repository');
+  const prisma = await makePrisma();
+  const createPrismaRefundRepository = await loadExport(
+    '../src/lib/refund-repository',
+    'createPrismaRefundRepository'
+  );
   let fixture: Awaited<ReturnType<typeof createPaidFixture>> | null = null;
   try {
     fixture = await createPaidFixture(prisma, 10000);
@@ -357,6 +403,56 @@ test('DB-C: refund attachment is monotonic and handles webhook before attachment
     assert.equal(metadataApplied.status, 'applied');
     const updatedOrder = await prisma.order.findUniqueOrThrow({ where: { id: fixture.order.id } });
     assert.equal(updatedOrder.amountRefundedMinor, 8000);
+
+    // Concurrent local attachment and verified webhook application for the
+    // same refund must serialize and count the refund exactly once.
+    const third = await repo.createPending({
+      orderNumber: fixture.orderNumber,
+      amountMinor: 2000,
+      currency: 'USD',
+      reason: 'concurrent_attach',
+      idempotencyKey: `concurrent-attach-${fixture.run}`,
+      actorUserId: fixture.user.id,
+      actorRole: 'ADMIN',
+      now: NOW,
+    });
+    assert.equal(third.ok, true);
+    if (!third.ok) throw new Error('third fixture refund missing');
+    const concurrentStripeRefund = {
+      id: `re_concurrent_${fixture.run}`,
+      status: 'succeeded',
+      amount: 2000,
+      currency: 'usd',
+      payment_intent: paymentIntentId,
+      charge: `ch_concurrent_${fixture.run}`,
+      livemode: false,
+      metadata: { refundDbId: third.refund.id },
+    };
+    await Promise.all([
+      repo.attachStripeRefund({
+        refundId: third.refund.id,
+        stripeRefundId: concurrentStripeRefund.id,
+        stripeChargeId: concurrentStripeRefund.charge,
+        stripeStatus: 'pending',
+        now: NOW,
+      }),
+      repo.applyVerifiedRefund({
+        eventId: `evt_concurrent_${fixture.run}`,
+        stripeRefund: concurrentStripeRefund,
+        expectedLivemode: false,
+        now: NOW,
+      }),
+    ]);
+    const finalRefund = await prisma.refund.findUniqueOrThrow({
+      where: { id: third.refund.id },
+    });
+    assert.equal(finalRefund.status, 'SUCCEEDED');
+    assert.equal(finalRefund.stripeRefundId, concurrentStripeRefund.id);
+    const fullyRefunded = await prisma.order.findUniqueOrThrow({
+      where: { id: fixture.order.id },
+    });
+    assert.equal(fullyRefunded.amountRefundedMinor, 10000);
+    assert.equal(fullyRefunded.paymentStatus, 'REFUNDED');
   } finally {
     if (fixture) await cleanupFixture(prisma, fixture);
     await prisma.$disconnect();
@@ -364,8 +460,11 @@ test('DB-C: refund attachment is monotonic and handles webhook before attachment
 });
 
 test('DB-D: outbox lease token fences stale workers and reclaims expired leases', { skip }, async () => {
-  const prisma = makePrisma();
-  const { createPrismaOutboxRepository } = await import('../src/lib/payment-outbox-repository');
+  const prisma = await makePrisma();
+  const createPrismaOutboxRepository = await loadExport(
+    '../src/lib/payment-outbox-repository',
+    'createPrismaOutboxRepository'
+  );
   let fixture: Awaited<ReturnType<typeof createPaidFixture>> | null = null;
   let outboxId: string | null = null;
   try {
@@ -386,16 +485,16 @@ test('DB-D: outbox lease token fences stale workers and reclaims expired leases'
     const t1 = NOW;
     const t2 = new Date(NOW.getTime() + 2000);
     const firstClaim = await repo.claimDue({ now: t1, limit: 100, leaseMs: 1000 });
-    const claimed1 = firstClaim.find((message) => message.id === outboxId);
+    const claimed1 = firstClaim.find((message: any) => message.id === outboxId);
     assert.ok(claimed1?.leaseToken, 'first worker receives a lease token');
     const secondClaim = await repo.claimDue({ now: t1, limit: 100, leaseMs: 1000 });
     assert.equal(
-      secondClaim.some((message) => message.id === outboxId),
+      secondClaim.some((message: any) => message.id === outboxId),
       false,
       'unexpired lease is not claimed twice'
     );
     const thirdClaim = await repo.claimDue({ now: t2, limit: 100, leaseMs: 1000 });
-    const claimed2 = thirdClaim.find((message) => message.id === outboxId);
+    const claimed2 = thirdClaim.find((message: any) => message.id === outboxId);
     assert.ok(claimed2?.leaseToken, 'expired lease is reclaimed');
     assert.notEqual(claimed2!.leaseToken, claimed1!.leaseToken);
     assert.equal(
@@ -432,15 +531,17 @@ test('DB-D: outbox lease token fences stale workers and reclaims expired leases'
 });
 
 test('DB-E: reconciliation leases renew, fence stale writers, and bounded requeue clears tokens', { skip }, async () => {
-  const prisma = makePrisma();
+  const prisma = await makePrisma();
   let fixture: Awaited<ReturnType<typeof createPaidFixture>> | null = null;
   const runIds: string[] = [];
   try {
-    const { createPrismaReconciliationRepository } = await import(
-      '../src/lib/reconciliation-repository'
+    const createPrismaReconciliationRepository = await loadExport(
+      '../src/lib/reconciliation-repository',
+      'createPrismaReconciliationRepository'
     );
-    const { createPrismaOperationalRepository } = await import(
-      '../src/lib/operational-repository'
+    const createPrismaOperationalRepository = await loadExport(
+      '../src/lib/operational-repository',
+      'createPrismaOperationalRepository'
     );
     fixture = await createPaidFixture(prisma);
     const jobName = `audit-reconcile-${fixture.run}`;
@@ -598,7 +699,7 @@ test('DB-E: reconciliation leases renew, fence stale writers, and bounded requeu
 });
 
 test('DB-F: NOT VALID check constraints reject invalid money, quantity and stock values', { skip }, async () => {
-  const prisma = makePrisma();
+  const prisma = await makePrisma();
   let fixture: Awaited<ReturnType<typeof createPaidFixture>> | null = null;
   let variantId: string | null = null;
   try {
@@ -672,6 +773,314 @@ test('DB-F: NOT VALID check constraints reject invalid money, quantity and stock
     if (variantId) {
       await prisma.productVariant.deleteMany({ where: { id: variantId } });
     }
+    if (fixture) await cleanupFixture(prisma, fixture);
+    await prisma.$disconnect();
+  }
+});
+
+test('DB-G: webhook release rules protect inventory for open, paid and duplicate events', { skip }, async () => {
+  const prisma = await makePrisma();
+  const processStripeWebhook = await loadExport(
+    '../src/lib/payment-webhook',
+    'processStripeWebhook'
+  );
+  const createPrismaPaymentWebhookRepository = await loadExport(
+    '../src/lib/payment-webhook-repository',
+    'createPrismaPaymentWebhookRepository'
+  );
+  let fixtureA: Awaited<ReturnType<typeof createPaidFixture>> | null = null;
+  let fixtureB: Awaited<ReturnType<typeof createPaidFixture>> | null = null;
+  const eventIds: string[] = [];
+  try {
+    fixtureA = await createPaidFixture(prisma);
+    fixtureB = await createPaidFixture(prisma);
+    const repository = createPrismaPaymentWebhookRepository(prisma as any);
+    let session: any = null;
+    let paymentIntent: any = null;
+    const stripe = {
+      async verifyWebhook(rawBody: string) {
+        return JSON.parse(rawBody);
+      },
+      async retrieveSession() {
+        return session;
+      },
+      async retrievePaymentIntent() {
+        return paymentIntent;
+      },
+    };
+
+    const baseSession = (fixture: NonNullable<typeof fixtureA>) => ({
+      id: fixture.attempt.stripeSessionId,
+      url: 'https://checkout.stripe.com/c/pay/test',
+      status: 'open',
+      payment_status: 'unpaid',
+      expires_at: Math.floor(NOW.getTime() / 1000) + 3600,
+      amount_total: 10000,
+      currency: 'usd',
+      metadata: {
+        orderId: fixture.orderNumber,
+        orderNumber: fixture.orderNumber,
+        orderDbId: fixture.order.id,
+        attemptId: fixture.attempt.id,
+      },
+      client_reference_id: fixture.orderNumber,
+      payment_intent: null,
+      livemode: false,
+    });
+    const runWebhook = async (
+      fixture: NonNullable<typeof fixtureA>,
+      eventId: string,
+      type: string
+    ) => {
+      eventIds.push(eventId);
+      return processStripeWebhook(
+        {
+          repository,
+          stripe,
+          expectedLivemode: false,
+          now: () => NOW,
+        },
+        {
+          rawBody: JSON.stringify({
+            id: eventId,
+            type,
+            created: Math.floor(NOW.getTime() / 1000),
+            livemode: false,
+            data: { object: { id: fixture.attempt.stripeSessionId } },
+          }),
+          signature: 'sig_test',
+        }
+      );
+    };
+
+    const stockBefore = (await prisma.product.findUniqueOrThrow({ where: { id: fixtureA.product.id } })).stock;
+    session = baseSession(fixtureA);
+    const openFailed = await runWebhook(
+      fixtureA,
+      `evt_g_open_${fixtureA.run}`,
+      'checkout.session.async_payment_failed'
+    );
+    assert.equal(openFailed.body.status, 'needs_review');
+    assert.equal(openFailed.body.reason, 'SESSION_NOT_AUTHORITATIVELY_RELEASABLE');
+    let orderA = await prisma.order.findUniqueOrThrow({ where: { id: fixtureA.order.id } });
+    let attemptA = await prisma.paymentAttempt.findUniqueOrThrow({ where: { id: fixtureA.attempt.id } });
+    let reservationA = await prisma.inventoryReservation.findUniqueOrThrow({ where: { id: fixtureA.reservation.id } });
+    assert.equal(orderA.status, 'PENDING');
+    assert.equal(orderA.paymentStatus, 'PENDING');
+    assert.equal(attemptA.status, 'OPEN');
+    assert.equal(reservationA.status, 'RESERVED');
+    assert.equal((await prisma.product.findUniqueOrThrow({ where: { id: fixtureA.product.id } })).stock, stockBefore);
+
+    session = {
+      ...baseSession(fixtureA),
+      status: 'complete',
+      payment_status: 'paid',
+      payment_intent: `pi_g_${fixtureA.run}`,
+    };
+    const paidRelease = await runWebhook(
+      fixtureA,
+      `evt_g_paid_${fixtureA.run}`,
+      'checkout.session.async_payment_failed'
+    );
+    assert.equal(paidRelease.body.status, 'needs_review');
+    assert.equal(paidRelease.body.reason, 'PAID_SESSION_RELEASE_BLOCKED');
+    orderA = await prisma.order.findUniqueOrThrow({ where: { id: fixtureA.order.id } });
+    assert.equal(orderA.status, 'PENDING');
+    assert.equal((await prisma.product.findUniqueOrThrow({ where: { id: fixtureA.product.id } })).stock, stockBefore);
+
+    session = {
+      ...baseSession(fixtureA),
+      status: 'complete',
+      payment_status: 'unpaid',
+    };
+    const failedComplete = await runWebhook(
+      fixtureA,
+      `evt_g_failed_${fixtureA.run}`,
+      'checkout.session.async_payment_failed'
+    );
+    assert.equal(failedComplete.body.status, 'released');
+    orderA = await prisma.order.findUniqueOrThrow({ where: { id: fixtureA.order.id } });
+    attemptA = await prisma.paymentAttempt.findUniqueOrThrow({ where: { id: fixtureA.attempt.id } });
+    reservationA = await prisma.inventoryReservation.findUniqueOrThrow({ where: { id: fixtureA.reservation.id } });
+    assert.equal(orderA.status, 'FAILED');
+    assert.equal(attemptA.status, 'FAILED');
+    assert.equal(reservationA.status, 'RELEASED');
+    assert.equal(
+      (await prisma.product.findUniqueOrThrow({ where: { id: fixtureA.product.id } })).stock,
+      stockBefore + fixtureA.reservation.quantity
+    );
+
+    // A late paid Session for the released order must not mark it PAID or
+    // touch stock again; it goes to review.
+    paymentIntent = {
+      id: `pi_g_${fixtureA.run}`,
+      status: 'succeeded',
+      amount: 10000,
+      amount_received: 10000,
+      currency: 'usd',
+      livemode: false,
+      metadata: {
+        orderId: fixtureA.orderNumber,
+        orderNumber: fixtureA.orderNumber,
+        orderDbId: fixtureA.order.id,
+        attemptId: fixtureA.attempt.id,
+      },
+    };
+    session = {
+      ...baseSession(fixtureA),
+      status: 'complete',
+      payment_status: 'paid',
+      payment_intent: paymentIntent.id,
+    };
+    const latePaid = await runWebhook(
+      fixtureA,
+      `evt_g_latepaid_${fixtureA.run}`,
+      'checkout.session.completed'
+    );
+    assert.equal(latePaid.body.status, 'needs_review');
+    assert.equal(latePaid.body.reason, 'PAYMENT_VERIFICATION_ORDER_CLOSED');
+    orderA = await prisma.order.findUniqueOrThrow({ where: { id: fixtureA.order.id } });
+    assert.equal(orderA.paymentStatus, 'PENDING');
+    assert.equal(orderA.status, 'FAILED');
+    assert.equal(
+      (await prisma.product.findUniqueOrThrow({ where: { id: fixtureA.product.id } })).stock,
+      stockBefore + fixtureA.reservation.quantity
+    );
+
+    const duplicate = await runWebhook(
+      fixtureA,
+      `evt_g_failed_${fixtureA.run}`,
+      'checkout.session.async_payment_failed'
+    );
+    assert.equal(duplicate.body.status, 'processed');
+    assert.equal(
+      (await prisma.product.findUniqueOrThrow({ where: { id: fixtureA.product.id } })).stock,
+      stockBefore + fixtureA.reservation.quantity
+    );
+
+    // Expired Session releases once; duplicate and out-of-order release events
+    // must not restore stock again.
+    const stockBeforeB = (await prisma.product.findUniqueOrThrow({ where: { id: fixtureB.product.id } })).stock;
+    session = {
+      ...baseSession(fixtureB),
+      status: 'expired',
+      payment_status: 'unpaid',
+    };
+    const expired = await runWebhook(
+      fixtureB,
+      `evt_g_expired_${fixtureB.run}`,
+      'checkout.session.expired'
+    );
+    assert.equal(expired.body.status, 'released');
+    const stockAfterExpired = (await prisma.product.findUniqueOrThrow({ where: { id: fixtureB.product.id } })).stock;
+    assert.equal(stockAfterExpired, stockBeforeB + fixtureB.reservation.quantity);
+    const duplicateExpired = await runWebhook(
+      fixtureB,
+      `evt_g_expired_second_${fixtureB.run}`,
+      'checkout.session.expired'
+    );
+    assert.equal(duplicateExpired.body.status, 'already_closed');
+    const asyncAfterRelease = await runWebhook(
+      fixtureB,
+      `evt_g_async_late_${fixtureB.run}`,
+      'checkout.session.async_payment_failed'
+    );
+    assert.equal(asyncAfterRelease.body.status, 'already_closed');
+    assert.equal(
+      (await prisma.product.findUniqueOrThrow({ where: { id: fixtureB.product.id } })).stock,
+      stockAfterExpired
+    );
+    const reservationB = await prisma.inventoryReservation.findUniqueOrThrow({
+      where: { id: fixtureB.reservation.id },
+    });
+    assert.equal(reservationB.status, 'RELEASED');
+  } finally {
+    if (eventIds.length > 0) {
+      await prisma.webhookEvent.deleteMany({ where: { eventId: { in: eventIds } } });
+    }
+    if (fixtureA) await cleanupFixture(prisma, fixtureA);
+    if (fixtureB) await cleanupFixture(prisma, fixtureB);
+    await prisma.$disconnect();
+  }
+});
+
+test('DB-H: concurrent dead-letter requeues and outbox claims do not duplicate work', { skip }, async () => {
+  const prisma = await makePrisma();
+  const createPrismaOperationalRepository = await loadExport(
+    '../src/lib/operational-repository',
+    'createPrismaOperationalRepository'
+  );
+  const createPrismaOutboxRepository = await loadExport(
+    '../src/lib/payment-outbox-repository',
+    'createPrismaOutboxRepository'
+  );
+  let fixture: Awaited<ReturnType<typeof createPaidFixture>> | null = null;
+  try {
+    fixture = await createPaidFixture(prisma);
+    for (let index = 1; index <= 5; index += 1) {
+      await prisma.outboxMessage.create({
+        data: {
+          orderId: fixture.order.id,
+          type: `AUDIT_DEAD_${index}`,
+          dedupeKey: `audit-dead-${fixture.run}-${index}`,
+          status: 'DEAD_LETTER',
+          attempts: 5,
+          leaseToken: 'stale-token',
+          leaseExpiresAt: NOW,
+          lastError: 'dead',
+          createdAt: new Date(NOW.getTime() + index),
+        },
+      });
+    }
+    const operational = createPrismaOperationalRepository(prisma as any);
+    const requeueNow = new Date(NOW.getTime() + 10_000);
+    const requeueResults = await Promise.all([
+      operational.requeueDeadLetterOutbox({ limit: 3, now: requeueNow }),
+      operational.requeueDeadLetterOutbox({ limit: 3, now: requeueNow }),
+    ]);
+    assert.ok(requeueResults.every((count: number) => count <= 3));
+    assert.equal(
+      requeueResults.reduce((sum: number, count: number) => sum + count, 0),
+      5,
+      'each dead-letter row is requeued exactly once across concurrent callers'
+    );
+    const requeued = await prisma.outboxMessage.findMany({
+      where: { orderId: fixture.order.id, type: { startsWith: 'AUDIT_DEAD_' } },
+    });
+    assert.equal(requeued.length, 5);
+    for (const row of requeued) {
+      assert.equal(row.status, 'PENDING');
+      assert.equal(row.attempts, 0);
+      assert.equal(row.leaseToken, null);
+      assert.equal(row.leaseExpiresAt, null);
+    }
+
+    for (let index = 1; index <= 4; index += 1) {
+      await prisma.outboxMessage.create({
+        data: {
+          orderId: fixture.order.id,
+          type: `AUDIT_CLAIM_${index}`,
+          dedupeKey: `audit-claim-${fixture.run}-${index}`,
+          status: 'PENDING',
+          nextAttemptAt: NOW,
+          createdAt: new Date(NOW.getTime() + 100 + index),
+        },
+      });
+    }
+    const outbox = createPrismaOutboxRepository(prisma as any);
+    const claimNow = new Date(NOW.getTime() + 20_000);
+    const [claimsA, claimsB] = await Promise.all([
+      outbox.claimDue({ now: claimNow, limit: 10, leaseMs: 60_000 }),
+      outbox.claimDue({ now: claimNow, limit: 10, leaseMs: 60_000 }),
+    ]);
+    const claimed = [...claimsA, ...claimsB];
+    const claimedIds = claimed.map((message: any) => message.id);
+    assert.equal(new Set(claimedIds).size, claimedIds.length, 'no row is claimed by two workers');
+    assert.equal(claimedIds.length, 9, 'all nine due rows are claimed once');
+    for (const message of claimed) {
+      assert.ok(message.leaseToken);
+    }
+  } finally {
     if (fixture) await cleanupFixture(prisma, fixture);
     await prisma.$disconnect();
   }

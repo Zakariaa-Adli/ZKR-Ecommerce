@@ -15,7 +15,7 @@ type EmailOptions = {
 
 const emailLogger = createStructuredLogger({});
 
-function describeEmailFailure(error: unknown): string {
+export function describeEmailFailure(error: unknown): string {
   if (!error || typeof error !== 'object') return 'UnknownError';
   const record = error as { name?: unknown; code?: unknown };
   if (typeof record.code === 'string') return record.code;

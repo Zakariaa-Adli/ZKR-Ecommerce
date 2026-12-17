@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import prismaClient from './prisma';
+import type prismaClient from './prisma';
 import type {
   OutboxRecord,
   PaymentOutboxRepository,
@@ -8,6 +8,12 @@ import { sendOrderConfirmationEmail, sendEmail } from './email';
 import { buildConfirmationEmail } from './payment-outbox';
 
 type PrismaLike = typeof prismaClient;
+
+function getDefaultClient(): PrismaLike {
+  const loaded = require('./prisma') as { default?: PrismaLike };
+  if (!loaded.default) throw new Error('PRISMA_CLIENT_UNAVAILABLE');
+  return loaded.default;
+}
 
 function toOutboxRecord(row: any): OutboxRecord {
   return {
@@ -27,7 +33,7 @@ function toOutboxRecord(row: any): OutboxRecord {
 }
 
 export function createPrismaOutboxRepository(
-  client: PrismaLike = prismaClient
+  client: PrismaLike = getDefaultClient()
 ): PaymentOutboxRepository {
   return {
     async claimDue(input) {

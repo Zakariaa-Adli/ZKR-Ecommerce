@@ -1,4 +1,4 @@
-import prismaClient from './prisma';
+import type prismaClient from './prisma';
 import {
   decideRefundAttachment,
   moneyToMinorUnits,
@@ -14,6 +14,12 @@ import type {
 } from './refund-service';
 
 type PrismaLike = typeof prismaClient;
+
+function getDefaultClient(): PrismaLike {
+  const loaded = require('./prisma') as { default?: PrismaLike };
+  if (!loaded.default) throw new Error('PRISMA_CLIENT_UNAVAILABLE');
+  return loaded.default;
+}
 
 function toRefundRecord(row: any, orderNumber?: string): RefundRecord {
   return {
@@ -87,7 +93,7 @@ async function lockOrderById(tx: any, orderId: string): Promise<void> {
 }
 
 export function createPrismaRefundRepository(
-  client: PrismaLike = prismaClient
+  client: PrismaLike = getDefaultClient()
 ): RefundRepository {
   return {
     async createPending(input): Promise<CreatePendingRefundResult> {
