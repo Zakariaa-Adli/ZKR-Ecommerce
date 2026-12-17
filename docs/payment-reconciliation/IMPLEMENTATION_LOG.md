@@ -481,3 +481,32 @@ Establish a supported Linux verification environment, run native Prisma + Postgr
 
 - Initial verified HEAD: `7a6ca1ce1087445b8d3af251d5f128c80320ac09`. Linux CI commits: `d7f4cc6`, `db59f28`; docs commit follows on top. All pushed to `origin/master` on 2026-12-17; no force-push, amend, reset or history rewrite. Protected `public/logo.png` (user worktree deletion) and `public/ZKR-Monochrome White.jpg` untouched and uncommitted.
 - M8 verdict: **READY FOR M8** — ready to begin M8, **not production-ready**. Remaining external requirement to execute M8: authorized Stripe test-mode keys, test webhook secret/forwarding, and disposable test email configuration as documented in `TESTING_AND_OPERATIONS.md`. Production migration/deploy not authorized or performed.
+
+## 2026-12-17 — M8 real Stripe Test Mode validation attempt (BLOCKED) and audit hardening
+
+### Objective and preflight
+
+- Execute M8 Stripe Test Mode end-to-end validation from baseline `5ad79f66f37758eb4d5ba4cbc5f3457672190204` (`master` = `origin/master`) on disposable infrastructure only.
+- Safe preflight found `STRIPE_SECRET_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_EXPECTED_MODE`, `REDIS_URL`, `OPERATIONS_SECRET`, `RECONCILIATION_SECRET`, `EMAIL_FROM` and `RESEND_API_KEY` unset in the shell. `.env.local` contains only remote Neon database URLs and app/auth URL values; it was not exported, edited or used. No secrets were printed. `gh secret list` returned no repository secrets. Stripe CLI absent; Windows host has no WSL, Docker, local PostgreSQL or Redis; host Application Control blocks native Prisma engine DLL (`query_engine-windows.dll.node`).
+- Because no confirmed Test Mode credentials or disposable infrastructure exist, no external Stripe request was made. Verdict: **M8 BLOCKED**. Scenarios A (successful payment), B (failed/abandoned), C (webhook security), D (idempotency/concurrency), E (refund lifecycle) and F (reconciliation/recovery) with real Stripe Test Mode were not executed.
+
+### Audit findings and fixes
+
+- Mapped the real flows: cart/item validation and server-side pricing, idempotent attempt/order creation with stock reservation, Session creation/persistence/recovery, webhook signature and authoritative Session/PaymentIntent retrieval, strict association/amount/currency/livemode checks, shared atomic PAID transaction with reservation consumption and outbox upsert, refund authorization/locking/monotonic attachment/verified refund events, bounded leased reconciliation, operational auth/rate limits/health, and outbox lease fencing.
+- **Defect 1 (High, fixed):** `executeCheckout` created a Stripe Checkout Session before `expectedStripeLivemodeWithConfig()` ran. A contradictory live secret key with test mode (or missing mode) could make an external provider request and reserve stock before failing. Fix in `src/lib/checkout-service.ts`: validate mode config before attempt lookup/creation, stock reservation and any Stripe call; return 503 `stripe_mode_invalid` without changes. Defensive pre-call guards added to `createStripeSession`, `recoverKnownSession` and `reconcileAfterRetention`; existing verification-site review fallbacks remain. Root cause: mode check was placed after provider calls. Regression test added in `tests/checkout-m2.test.ts` for missing mode, live keys with test mode, and test keys with live mode; asserts no attempts/orders/stock changes/no Stripe calls.
+- **Defect 2 (Medium, fixed):** `markEventNeedsReview` in `src/lib/payment-webhook-repository.ts` flagged the WebhookEvent, PaymentAttempt, Refund and Order but did not append the architecture-required `PAYMENT_VERIFICATION_REVIEW` OrderTransition (`ZKR_PAYMENT_RECONCILIATION_ARCHITECTURE.md` §D.2). Fix: inside the same transaction, if the order exists, create an unchanged-state OrderTransition with action `PAYMENT_VERIFICATION_REVIEW`, reason code and safe metadata (`eventId`, reason, attempt/refund IDs, diagnostics). Regression assertions added in DB-G (`tests/payment-db.integration.test.ts`) checking reason, unchanged states and event ID.
+- Other audited areas matched documented policy: refunds do not auto-restock; Resend delivery remains at-least-once/best-effort; webhook/reconciliation mode checks happen before provider calls; duplicate event handling is terminal/deduplicated; outbox fencing and reconciliation lease fencing are present.
+
+### Local verification (Windows host)
+
+- Offline suites with explicit dummy test-mode env (no external calls): `test:m1` 11, `test:m2` 39, `test:recovery` 3, `test:m3` 12, `test:m4` 6, `test:m5` 10, `test:m6` 7, `test:m7` 10, `npm test` 62, `test:stripe:offline` 5 = **165 passed, 0 failed, 0 skipped**.
+- `npx tsc --noEmit`: PASS; `npm run lint`: PASS; `npx prisma validate` with dummy localhost URLs: PASS; `npx prisma generate` with dummy localhost URLs: PASS.
+- `npm run test:payments:db`: 0 passed, 8 skipped (`PAYMENT_DB_INTEGRATION_URL` unset; not PostgreSQL verification). `npm run test:redis:integration`: 0 passed, 5 skipped (`REDIS_INTEGRATION_URL` unset; not Redis verification).
+- `npm run build` with dummy disposable localhost DB and dummy test Stripe/email values: compiled then **exit 1** at static export for `/about` and `/sitemap.xml` due blocked `query_engine-windows.dll.node`; environment blocker, not a code compile error. Linux build/native DB/Redis for this local commit are pending push authorization and CI run.
+- Prior Linux CI run `50028222967` (success on `5ad79f6` lineage) remains the native Prisma/PostgreSQL/build/real Redis evidence for M1–M7; it does not cover these new local commits.
+
+### Git and remaining blockers
+
+- Baseline `5ad79f66f37758eb4d5ba4cbc5f3457672190204`; local modified files: `src/lib/checkout-service.ts`, `src/lib/payment-webhook-repository.ts`, `tests/checkout-m2.test.ts`, `tests/payment-db.integration.test.ts`, and the four docs. No push performed; local commit prepared after verification. Protected `public/logo.png` (inherited deletion) and `public/ZKR-Monochrome White.jpg` (inherited untracked) untouched and unstaged. No force-push/amend/reset/history rewrite.
+- Missing to execute M8: authorized Stripe test-mode `sk_test_...`, `pk_test_...`, test `STRIPE_WEBHOOK_SECRET`, `STRIPE_EXPECTED_MODE=test`, disposable PostgreSQL and Redis URLs, Stripe CLI/webhook forwarding, app auth and operational secrets, and explicit test email sink. Never request or print secrets in chat. Production migration/deploy remains unauthorized.
+- Final M8 verdict: **M8 BLOCKED**; not production-ready.

@@ -221,13 +221,40 @@ export function createPrismaPaymentWebhookRepository(
           });
         }
         if (input.orderId) {
-          await tx.order.updateMany({
+          const order = await tx.order.findUnique({
             where: { id: input.orderId },
-            data: {
-              needsReview: true,
-              needsReviewReason: input.reason.slice(0, 300),
-            },
+            select: { status: true, paymentStatus: true },
           });
+          if (order) {
+            await tx.order.updateMany({
+              where: { id: input.orderId },
+              data: {
+                needsReview: true,
+                needsReviewReason: input.reason.slice(0, 300),
+              },
+            });
+            await tx.orderTransition.create({
+              data: {
+                orderId: input.orderId,
+                actorType: 'stripe',
+                source: 'webhook',
+                action: 'PAYMENT_VERIFICATION_REVIEW',
+                reason: input.reason.slice(0, 300),
+                previousPaymentStatus: order.paymentStatus,
+                newPaymentStatus: order.paymentStatus,
+                previousFulfillmentStatus: order.status,
+                newFulfillmentStatus: order.status,
+                metadata: {
+                  eventId: input.eventId,
+                  reason: input.reason.slice(0, 300),
+                  attemptId: input.attemptId ?? null,
+                  refundId: input.refundId ?? null,
+                  diagnostics: input.diagnostics,
+                },
+                createdAt: input.now,
+              },
+            });
+          }
         }
       });
     },

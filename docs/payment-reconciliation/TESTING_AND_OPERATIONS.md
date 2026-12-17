@@ -8,7 +8,7 @@ Never run migration, reset, seed, payment or refund commands against production 
 
 ```bash
 npm run test:m1          # payment data foundation (11 tests)
-npm run test:m2          # checkout M2/M2.1 (38 tests)
+npm run test:m2          # checkout M2/M2.1 (39 tests)
 npm run test:recovery    # reservation/release transaction helpers (3 tests)
 npm run test:m3          # webhook inbox, strict verification, outbox (12 tests)
 npm run test:m4          # admin transitions and reservation guards (6 tests)
@@ -127,7 +127,7 @@ npm run test:payments:db
 
 Without those variables the suite reports tests as skipped. A skipped result is not PostgreSQL verification.
 
-Current integration coverage in `tests/payment-db.integration.test.ts` (8 tests): DB-A PAID confirmation/consumption/rollback/idempotency; DB-B concurrent refund reservation; DB-C refund attachment monotonicity/conflict and concurrent webhook-before-attachment race; DB-D outbox lease-token fencing and expired-lease reclaim; DB-E reconciliation lease renewal/takeover/fencing and bounded dead-letter requeue; DB-F `NOT VALID` CHECK constraints rejecting invalid money/quantity/stock values; DB-G webhook release rules for open, paid, complete-unpaid, late-paid, duplicate and expired events; DB-H concurrent dead-letter requeues and concurrent outbox claims. Note: mission-requested DB-D inventory release is covered by project DB-G; operational workers by DB-D/DB-E/DB-H; schema invariants by DB-F.
+Current integration coverage in `tests/payment-db.integration.test.ts` (8 tests): DB-A PAID confirmation/consumption/rollback/idempotency; DB-B concurrent refund reservation; DB-C refund attachment monotonicity/conflict and concurrent webhook-before-attachment race; DB-D outbox lease-token fencing and expired-lease reclaim; DB-E reconciliation lease renewal/takeover/fencing and bounded dead-letter requeue; DB-F `NOT VALID` CHECK constraints rejecting invalid money/quantity/stock values; DB-G webhook release rules for open, paid, complete-unpaid, late-paid, duplicate and expired events (and unchanged-state `PAYMENT_VERIFICATION_REVIEW` OrderTransition assertions added in M8); DB-H concurrent dead-letter requeues and concurrent outbox claims. Note: mission-requested DB-D inventory release is covered by project DB-G; operational workers by DB-D/DB-E/DB-H; schema invariants by DB-F.
 
 Real PostgreSQL result (2026-12-17, `zkr_audit` after full migration chain, test-only WASM driver adapter): **8 passed, 0 failed, 0 skipped** in two consecutive runs. Without integration env: 8 skipped. This Windows result is WASM-adapter evidence only.
 
@@ -154,7 +154,7 @@ Set in untracked environment configuration:
 - `RECONCILIATION_SECRET` — required by `POST /api/internal/reconciliation`.
 - `OPERATIONS_SECRET` — required by `GET /api/internal/health`, `GET /api/internal/metrics`, `POST /api/internal/recovery`.
 - `STRIPE_WEBHOOK_SECRET` — required by `/api/webhooks/stripe`.
-- `STRIPE_EXPECTED_MODE` — required `test` or `live`; must match `STRIPE_SECRET_KEY` and `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` key modes. Invalid or contradictory settings fail closed: checkout flags review, webhook and reconciliation return 503.
+- `STRIPE_EXPECTED_MODE` — required `test` or `live`; must match `STRIPE_SECRET_KEY` and `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` key modes. Invalid or contradictory settings fail closed: checkout returns 503 `stripe_mode_invalid` before attempt/order creation, stock reservation or any Stripe call (existing verification sites also flag review); webhook and reconciliation return 503.
 - `REDIS_URL` — enables the shared atomic Redis rate limiter for operational endpoints. In production, missing Redis or Redis errors return 503 `Rate limit service unavailable` (fail closed). Non-production falls back to an in-memory limiter.
 - `OPERATIONAL_CLIENT_IP_HEADER` — optional trusted proxy header name (for example `x-edge-client-ip`) whose first value is used for rate-limit keys. `x-forwarded-for`, `x-real-ip` and `forwarded` are always rejected and map to `unknown-client`.
 
@@ -231,9 +231,11 @@ Optional `"id":"<outboxId>"` targets one message. The message returns to PENDING
 - Distinction: Linux native PostgreSQL = 8/8 (authoritative); Windows embedded PostgreSQL 19 WASM test adapter = 8/8 (test-only historical); M7 mocked Redis = 10/10; real Redis = 5/5 Linux CI; Stripe offline signed tests = 5/5; local Redis run without env = 5 skipped (guard).
 - Windows status remains historical: native Prisma run 0 pass / 8 fail / 0 skip (blocked DLL); build static export failed on blocked DLL. Windows policy unchanged; Linux CI supersedes for native/build/Redis evidence.
 
-## M8 Stripe test-mode setup (required to execute M8; external credentials not yet supplied)
+## M8 Stripe test-mode setup and execution status (BLOCKED — external credentials not supplied)
 
-M8 readiness gate: **READY FOR M8** — ready to begin M8 only, not production-ready. Linux CI verification passed as recorded above. Do not use live keys. Do not paste credentials into chat/logs. Required:
+M8 execution status (2026-12-17): **BLOCKED**. Baseline preflight found all required Stripe, Redis, operational and email variables unset and no repository secrets; `.env.local` contained only remote Neon database URLs plus app/auth URL values and was not used. Stripe CLI, WSL, Docker and local PostgreSQL/Redis were unavailable; Windows native Prisma is blocked by host policy. No external Stripe call was made and no live key was found. Scenarios A–F were **not executed**. Full offline audit found and fixed two defects: early checkout mode fail-closed before any Stripe request, and the required `PAYMENT_VERIFICATION_REVIEW` OrderTransition on webhook review; M2 regression test added (39 tests total), DB-G assertion added (pending Linux native run). Local results: offline suites 165 passed / 0 failed / 0 skipped; tsc/lint/prisma validate/generate pass; `test:payments:db` 8 skipped and `test:redis:integration` 5 skipped without disposable URLs; local build compiled then failed static export on the blocked Prisma DLL. Push/Linux CI for the local commit is pending authorization.
+
+M8 readiness gate: **BLOCKED** — configuration and disposable infrastructure are missing; not production-ready. Linux CI verification passed on prior commits as recorded above. Do not use live keys. Do not paste credentials into chat/logs. Required:
 
 1. Authorized Stripe **test-mode** account/keys: `STRIPE_SECRET_KEY=sk_test_...`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_...` (existing checkout config), `STRIPE_EXPECTED_MODE=test`, and test webhook signing secret `STRIPE_WEBHOOK_SECRET=whsec_...`.
 2. A disposable approved PostgreSQL database with `DATABASE_URL` and `DIRECT_URL`; verify target host/name before migrating. Run migrations on it only.

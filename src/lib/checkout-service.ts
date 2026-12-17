@@ -175,6 +175,21 @@ export async function executeCheckout(
       ? input.paymentMethod
       : 'card';
 
+  // Fail closed before creating an order, reserving stock or making any
+  // Stripe request. A missing, unknown or contradictory mode setting must
+  // never reach the provider.
+  const modeConfig = expectedStripeLivemodeWithConfig();
+  if (!modeConfig.ok) {
+    logger.warn('checkout.stripe_mode_invalid', {
+      reason: `STRIPE_MODE_CONFIG_${modeConfig.reason ?? 'INVALID'}`,
+    });
+    return failed(
+      503,
+      'stripe_mode_invalid',
+      'Payment is temporarily unavailable. Please try again later.'
+    );
+  }
+
   const intent = {
     items,
     shippingAddress: normalizedShipping,
@@ -405,6 +420,13 @@ async function createStripeSession(
   attempt: CheckoutAttemptRecord,
   logger: CheckoutLogger
 ): Promise<CheckoutResult> {
+  const initialMode = expectedStripeLivemodeWithConfig();
+  if (!initialMode.ok) {
+    const reason = `STRIPE_MODE_CONFIG_${initialMode.reason ?? 'INVALID'}`;
+    await flagReview(deps, attempt, reason, logger);
+    return review(attempt, reason);
+  }
+
   if (!areAttemptAndOrderValuesConsistent(attempt)) {
     const reason = 'ATTEMPT_ORDER_AMOUNT_CURRENCY_MISMATCH';
     await flagReview(deps, attempt, reason, logger);
@@ -684,6 +706,13 @@ async function recoverKnownSession(
     return review(attempt, reason);
   }
 
+  const initialMode = expectedStripeLivemodeWithConfig();
+  if (!initialMode.ok) {
+    const reason = `STRIPE_MODE_CONFIG_${initialMode.reason ?? 'INVALID'}`;
+    await flagReview(deps, attempt, reason, logger);
+    return review(attempt, reason);
+  }
+
   let session: StripeCheckoutSession;
   try {
     session = await deps.stripe.retrieveSession(sessionId);
@@ -929,6 +958,13 @@ async function reconcileAfterRetention(
   logger: CheckoutLogger,
   clock: () => Date
 ): Promise<CheckoutResult> {
+  const initialMode = expectedStripeLivemodeWithConfig();
+  if (!initialMode.ok) {
+    const reason = `STRIPE_MODE_CONFIG_${initialMode.reason ?? 'INVALID'}`;
+    await flagReview(deps, attempt, reason, logger);
+    return review(attempt, reason);
+  }
+
   let sessions: StripeCheckoutSession[] = [];
 
   try {

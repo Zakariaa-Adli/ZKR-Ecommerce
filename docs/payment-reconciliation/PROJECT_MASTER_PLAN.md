@@ -27,7 +27,7 @@ Preserved as project history and not overwritten:
 | M5 | Refund records, partial/full logic, idempotency, verified refund events, audit/outbox | Completed; offline and real PostgreSQL tests pass; no real refunds issued |
 | M6 | Bounded reconciliation worker, database lease and secret-protected schedule endpoint | Completed; offline and real PostgreSQL lease tests pass |
 | M7 | Structured logs, metrics/health, dead-letter visibility, recovery controls, rate limiting | Completed; offline tests pass (Redis mocked) |
-| M8 | Real Stripe test-mode verification | **NOT READY FOR M8**; build blocked by local Prisma engine policy and external Stripe test credentials/webhook forwarding not provided |
+| M8 | Real Stripe test-mode verification | **M8 BLOCKED**; offline audit and fixes completed locally; Stripe Test Mode credentials, disposable PostgreSQL/Redis/email infrastructure and webhook forwarding not provided |
 
 ## Batch dependencies
 

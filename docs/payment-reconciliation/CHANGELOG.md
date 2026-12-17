@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-17 — M8 real Stripe Test Mode validation attempt (BLOCKED) and audit hardening
+
+- Preflight on baseline `5ad79f66f37758eb4d5ba4cbc5f3457672190204`: no Stripe, Redis, operational or email credentials were configured; `.env.local` had only remote Neon URLs and app/auth URLs (not used); no repository secrets; Stripe CLI/WSL/Docker unavailable; host Application Control blocks native Prisma DLL. No external Stripe request was made. M8 verdict: **BLOCKED**; real scenarios A–F not executed.
+- Audit fix (High): `src/lib/checkout-service.ts` now validates `expectedStripeLivemodeWithConfig()` before attempt/order creation, stock reservation or any Stripe request and returns 503 `stripe_mode_invalid` on missing/contradictory mode; pre-call guards added to `createStripeSession`, `recoverKnownSession`, `reconcileAfterRetention`. New M2 regression test covers missing mode, live keys with test mode, and test keys with live mode; `test:m2` is now 39/39 pass locally.
+- Audit fix (Medium): `src/lib/payment-webhook-repository.ts` `markEventNeedsReview` now appends the architecture-required unchanged-state `PAYMENT_VERIFICATION_REVIEW` OrderTransition with safe diagnostic metadata in the same transaction; DB-G assertions added (native Linux run pending).
+- Local verification: M1 11, M2 39, recovery 3, M3 12, M4 6, M5 10, M6 7, M7 10, `npm test` 62, `test:stripe:offline` 5 = 165 pass, 0 fail, 0 skip; tsc, lint, prisma validate and generate pass; DB tests 8 skipped and Redis tests 5 skipped without disposable URLs; build compiled then failed static export on blocked Windows Prisma DLL. Linux CI/build/Redis/native DB for this local commit pending push authorization.
+- Updated `CURRENT_STATE.md`, `TESTING_AND_OPERATIONS.md`, `IMPLEMENTATION_LOG.md`, `CHANGELOG.md`. Protected logo files untouched and unstaged. Local changes not pushed.
+
 ## 2026-12-17 — Linux CI verification and M8 readiness gate
 
 - Added `.github/workflows/payment-verification.yml`: GitHub Actions `Payment Verification` (`push` to `master`, `pull_request`, `workflow_dispatch`; `contents: read`; no secrets; no deploy) on `ubuntu-latest` (actual image `ubuntu-26.04`, Ubuntu 26.04.1 LTS) with Node `20.20.2`, npm `10.8.2`, disposable `postgres:16-alpine` (PostgreSQL 16.16) and `redis:7-alpine` (Redis 7.4.12) service containers and health checks, `npm ci`, target guards, Prisma validate/generate, `prisma migrate deploy`/`status`, native `test:payments:db`, legacy rehearsal, production build, offline suites, `tsc --noEmit`, `lint`, and real Redis integration.

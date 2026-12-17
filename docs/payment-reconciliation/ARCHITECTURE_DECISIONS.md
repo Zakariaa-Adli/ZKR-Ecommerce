@@ -98,7 +98,7 @@ This file records implementation decisions and reasons. Earlier decisions remain
 
 ## ADR-014 — Explicit Stripe mode and fail-closed configuration (2026-12-16 remediation; F-11)
 
-**Decision:** `expectedStripeLivemodeWithConfig()` requires `STRIPE_EXPECTED_MODE=test|live`, requires a present secret key and known test/live prefixes for secret and publishable keys, and rejects a mode mismatch. Checkout flags the attempt/order for review with `STRIPE_MODE_CONFIG_<reason>`; webhook and reconciliation routes return 503. Mode is never guessed from a key prefix on these paths.
+**Decision:** `expectedStripeLivemodeWithConfig()` requires `STRIPE_EXPECTED_MODE=test|live`, requires a present secret key and known test/live prefixes for secret and publishable keys, and rejects a mode mismatch. Checkout validates mode configuration before attempt/order creation, stock reservation or any Stripe request and returns 503 `stripe_mode_invalid` on failure; pre-call guards at all Session paths and existing `STRIPE_MODE_CONFIG_<reason>` review flags remain as defense in depth. Webhook and reconciliation routes return 503. Mode is never guessed from a key prefix on these paths. (Hardened during M8 audit, 2026-12-17.)
 
 **Reason:** Key-prefix guessing can silently accept live events in a test deployment or test events in a live deployment. Explicit configuration and fail-closed errors are auditable and safer.
 

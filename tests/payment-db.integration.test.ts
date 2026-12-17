@@ -870,6 +870,17 @@ test('DB-G: webhook release rules protect inventory for open, paid and duplicate
     assert.equal(attemptA.status, 'OPEN');
     assert.equal(reservationA.status, 'RESERVED');
     assert.equal((await prisma.product.findUniqueOrThrow({ where: { id: fixtureA.product.id } })).stock, stockBefore);
+    const reviewTransitions = await prisma.orderTransition.findMany({
+      where: { orderId: fixtureA.order.id, action: 'PAYMENT_VERIFICATION_REVIEW' },
+      orderBy: { createdAt: 'asc' },
+    });
+    assert.equal(reviewTransitions.length, 1);
+    assert.equal(reviewTransitions[0].reason, 'SESSION_NOT_AUTHORITATIVELY_RELEASABLE');
+    assert.equal(reviewTransitions[0].previousPaymentStatus, 'PENDING');
+    assert.equal(reviewTransitions[0].newPaymentStatus, 'PENDING');
+    assert.equal(reviewTransitions[0].previousFulfillmentStatus, 'PENDING');
+    assert.equal(reviewTransitions[0].newFulfillmentStatus, 'PENDING');
+    assert.equal((reviewTransitions[0].metadata as any).eventId, `evt_g_open_${fixtureA.run}`);
 
     session = {
       ...baseSession(fixtureA),
@@ -886,7 +897,14 @@ test('DB-G: webhook release rules protect inventory for open, paid and duplicate
     assert.equal(paidRelease.body.reason, 'PAID_SESSION_RELEASE_BLOCKED');
     orderA = await prisma.order.findUniqueOrThrow({ where: { id: fixtureA.order.id } });
     assert.equal(orderA.status, 'PENDING');
+    assert.equal(orderA.paymentStatus, 'PENDING');
     assert.equal((await prisma.product.findUniqueOrThrow({ where: { id: fixtureA.product.id } })).stock, stockBefore);
+    assert.equal(
+      await prisma.orderTransition.count({
+        where: { orderId: fixtureA.order.id, action: 'PAYMENT_VERIFICATION_REVIEW' },
+      }),
+      2
+    );
 
     session = {
       ...baseSession(fixtureA),

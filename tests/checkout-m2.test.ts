@@ -717,6 +717,69 @@ test('M2 classifies definitive, review and uncertain Stripe creation errors', ()
   );
 });
 
+test('M2 invalid or contradictory Stripe mode config fails closed before order or Stripe work', async () => {
+  const saved = {
+    mode: process.env.STRIPE_EXPECTED_MODE,
+    secret: process.env.STRIPE_SECRET_KEY,
+    publishable: process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY,
+  };
+  try {
+    const cases = [
+      {
+        label: 'missing expected mode',
+        env: {
+          STRIPE_EXPECTED_MODE: undefined,
+          STRIPE_SECRET_KEY: 'sk_test_mode_guard',
+          NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: 'pk_test_mode_guard',
+        },
+      },
+      {
+        label: 'live keys with test mode',
+        env: {
+          STRIPE_EXPECTED_MODE: 'test',
+          STRIPE_SECRET_KEY: 'sk_live_mode_guard',
+          NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: 'pk_live_mode_guard',
+        },
+      },
+      {
+        label: 'test keys with live mode',
+        env: {
+          STRIPE_EXPECTED_MODE: 'live',
+          STRIPE_SECRET_KEY: 'sk_test_mode_guard',
+          NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: 'pk_test_mode_guard',
+        },
+      },
+    ];
+
+    for (const entry of cases) {
+      for (const [key, value] of Object.entries(entry.env)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      const { repository, stripe, deps } = createHarness();
+      const result = await executeCheckout(deps, checkoutInput());
+      assert.equal(result.state, 'failed', entry.label);
+      if (result.state === 'failed') {
+        assert.equal(result.statusCode, 503, entry.label);
+        assert.equal(result.code, 'stripe_mode_invalid', entry.label);
+      }
+      assert.equal(repository.allAttempts().length, 0, entry.label);
+      assert.equal(repository.orders.size, 0, entry.label);
+      assert.equal(repository.getStock('p1'), 10, entry.label);
+      assert.equal(repository.releaseCalls, 0, entry.label);
+      assert.equal(stripe.createCalls.length, 0, entry.label);
+      assert.equal(stripe.findCalls, 0, entry.label);
+    }
+  } finally {
+    if (saved.mode === undefined) delete process.env.STRIPE_EXPECTED_MODE;
+    else process.env.STRIPE_EXPECTED_MODE = saved.mode;
+    if (saved.secret === undefined) delete process.env.STRIPE_SECRET_KEY;
+    else process.env.STRIPE_SECRET_KEY = saved.secret;
+    if (saved.publishable === undefined) delete process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
+    else process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY = saved.publishable;
+  }
+});
+
 test('M2 first checkout creates one PaymentAttempt and persists the Stripe Session', async () => {
   const { repository, stripe, deps } = createHarness();
 
