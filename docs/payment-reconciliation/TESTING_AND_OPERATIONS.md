@@ -104,6 +104,13 @@ Migration rehearsal result (2026-12-17): **PASS** on disposable PostgreSQL 19 (e
 - Legacy rehearsal `zkr_legacy`: migrations 1–8 applied, then representative invalid legacy rows inserted (negative product stock -3/-2, negative `orders.amountRefundedMinor` -5, zero `refunds.amountMinor`, zero reservation quantity). Migration 9 (`20261216050000_payment_invariants`) applied successfully; invalid legacy rows were retained while `convalidated=false`; a new invalid update was rejected with PostgreSQL SQLSTATE `23514`; precheck SQL returned one row for each invalid condition. Cleanup plus `ALTER TABLE ... VALIDATE CONSTRAINT` for all five constraints succeeded (`convalidated=true`); invalid writes remained rejected afterward.
 - No historical migration was modified. No application/schema mismatch was found in the rehearsed chain.
 
+Linux CI rehearsal result (2026-12-17, authoritative native Linux environment): GitHub Actions run https://github.com/Zakariaa-Adli/ZKR-Ecommerce/actions/runs/50028222967 **completed / success** on commit `db59f28` (Ubuntu `ubuntu-26.04` runner, Node `v20.20.2`, npm `10.8.2`, Prisma `5.14.0`, service containers `postgres:16-alpine` -> PostgreSQL 16.16 and `redis:7-alpine` -> Redis 7.4.12).
+
+- Disposable PostgreSQL target guard confirmed `DATABASE_URL`/`DIRECT_URL` pattern `postgresql://postgres:*@127.0.0.1:5432/zkr_ci` and Redis target `redis://127.0.0.1:6379/0` before tests; no secrets, Neon, `.env.local` or production URLs were used.
+- Clean `zkr_ci`: `npx prisma migrate deploy` applied all 9 migrations in order; `npx prisma migrate status` reported `Database schema is up to date!`.
+- Native Prisma: normal generated Linux client, no WASM variables (workflow fails if `PAYMENT_DB_USE_PG_DRIVER`, `PAYMENT_DB_GENERATED_CLIENT` or `PAYMENT_DB_PG_ADAPTER_MODULE` is set). `npm run test:payments:db` = **8 passed, 0 failed, 0 skipped** (DB-A–DB-H).
+- Legacy rehearsal `zkr_ci_legacy`: migrations 1–8 applied via `prisma db execute`; representative invalid rows inserted (stock -3/-2, order amountRefundedMinor -5, refund amountMinor 0, reservation quantity 0); migration 9 applied retaining invalid rows; all 5 constraints confirmed `NOT VALID` (`convalidated=false`); new invalid writes rejected by `products_stock_nonnegative`; legacy rows cleaned; all 5 constraints validated (`convalidated=true`) and invalid writes remained rejected. First CI run `50027464018` failed because validation ran before cleanup; fixed in commit `db59f28`. No historical migration was modified.
+
 ## Database integration tests
 
 Use only an approved disposable PostgreSQL database. Verify the actual connection target before running. On 2026-12-17 a disposable PostgreSQL 19 cluster was started from temporary npm package `embedded-postgres@19.0.0-beta.20` under `C:/Users/admin/AppData/Local/Temp/zkr-pg` on loopback `127.0.0.1:55432` (databases `zkr_audit` and `zkr_legacy`). Isolation was verified in SQL (`current_database=zkr_audit`, user `postgres`, address `127.0.0.1/32`); no `.env.local` or Neon URL was used. Windows Application Control blocks the native Prisma engine DLL here, so integration tests used an optional test-only WASM driver-adapter client in the temp folder. Production runtime code was not changed; without those test env vars the suite skips.
@@ -122,17 +129,19 @@ Without those variables the suite reports tests as skipped. A skipped result is 
 
 Current integration coverage in `tests/payment-db.integration.test.ts` (8 tests): DB-A PAID confirmation/consumption/rollback/idempotency; DB-B concurrent refund reservation; DB-C refund attachment monotonicity/conflict and concurrent webhook-before-attachment race; DB-D outbox lease-token fencing and expired-lease reclaim; DB-E reconciliation lease renewal/takeover/fencing and bounded dead-letter requeue; DB-F `NOT VALID` CHECK constraints rejecting invalid money/quantity/stock values; DB-G webhook release rules for open, paid, complete-unpaid, late-paid, duplicate and expired events; DB-H concurrent dead-letter requeues and concurrent outbox claims. Note: mission-requested DB-D inventory release is covered by project DB-G; operational workers by DB-D/DB-E/DB-H; schema invariants by DB-F.
 
-Real PostgreSQL result (2026-12-17, `zkr_audit` after full migration chain, test-only WASM driver adapter): **8 passed, 0 failed, 0 skipped** in two consecutive runs. Without integration env: 8 skipped.
+Real PostgreSQL result (2026-12-17, `zkr_audit` after full migration chain, test-only WASM driver adapter): **8 passed, 0 failed, 0 skipped** in two consecutive runs. Without integration env: 8 skipped. This Windows result is WASM-adapter evidence only.
 
-### Native Prisma host check (2026-12-17)
+Native Linux CI result (2026-12-17, authoritative native Prisma evidence): GitHub Actions run https://github.com/Zakariaa-Adli/ZKR-Ecommerce/actions/runs/50028222967 **completed / success** on commit `db59f28`, Ubuntu 26.04.1 LTS runner (`ubuntu-26.04`), Node `20.20.2`, npm `10.8.2`, Prisma `5.14.0`. Disposable PostgreSQL 16.16 service at `127.0.0.1:5432/zkr_ci`; integration step used `PAYMENT_DB_INTEGRATION_URL=postgresql://postgres:zkr_ci_local_only@127.0.0.1:5432/zkr_ci`, `PAYMENT_DB_INTEGRATION_CONFIRM_DISPOSABLE=1`, and overrode `DATABASE_URL`/`DIRECT_URL` to dummy different URL `postgresql://local:local@127.0.0.1:5432/zkr_unused` to satisfy the suite's URL-difference guard. `npm run test:payments:db`: **8 passed, 0 failed, 0 skipped** (DB-A through DB-H); no native engine loading errors.
+
+### Windows host Prisma check (historical; superseded by Linux CI above)
 
 - Host: Node `v24.21.0`, npm `11.19.0`, Prisma CLI/Client `5.14.0`, Windows x64. Native query engine loading fails in normal client initialization with `PrismaClientInitializationError` and `Details: An Application Control policy has blocked this file` for `node_modules/.prisma/client/query_engine-windows.dll.node`. `query-engine-windows.exe` returns Permission denied; `schema-engine-windows.exe` works.
 - Code Integrity Operational log shows Event IDs `3033`/`3077`: the DLL `did not meet the Enterprise signing level requirements or violated code integrity policy (Policy ID:{0283ac0f-fff1-49ae-ada1-8a933130cad6})`. AppLocker policy is empty; registry shows `VerifiedAndReputablePolicyState=1`; no WSL, Docker, local PostgreSQL or Redis binaries exist.
 - Fresh disposable PostgreSQL 19 cluster (`zkr_native_verify`, loopback `127.0.0.1:55433`, SQL identity `postgres@127.0.0.1/32`) applied all 9 migrations with `prisma migrate deploy`; schema inspection showed 43 tables, 5 `NOT VALID` checks (`convalidated=false`) and the partial unique index.
 - Native-engine run of `npm run test:payments:db` (normal generated client, no WASM variables): **0 passed, 8 failed, 0 skipped** — DB-A–DB-H fail before database work with the blocked DLL error. This is **not** native database verification. The earlier WASM 8/8 result is test-only evidence. Native verification must be repeated on a Linux/CI/unrestricted Windows environment.
-- Real local Redis integration: **NOT RUN** — no redis-server/redis-cli/Docker/WSL/Memurai/Valkey service is available. M7 mocked Redis tests pass 10/10 and are not a substitute.
+- Real local Redis integration on Windows: **NOT RUN** — no redis-server/redis-cli/Docker/WSL/Memurai/Valkey service is available. Real Redis integration is now **PASS** on Linux CI (`redis:7-alpine`, Redis 7.4.12, 5/5 passed, 0 skipped; see Final validation summary). M7 mocked Redis tests (10/10) remain separate mock evidence.
 
-Only the earlier WASM-adapter PostgreSQL run and the offline suites are verified in this environment; native Prisma engine execution and production build remain blocked by host policy.
+On Windows, only the earlier WASM-adapter PostgreSQL run and offline suites are verified; native Prisma engine execution and production build remain blocked by host policy. The passing Linux CI run above provides native Prisma, build and real Redis evidence; no Windows security policy was changed.
 
 Email delivery note (F-06): outbox lease fencing prevents stale workers from marking rows sent/failed and DB-D/DB-H verify token fencing and concurrent claiming. Resend SDK 3.2.0 has no typed idempotency-key option. A crash after provider acceptance and before `markSent` can resend on retry; treat delivery as **at-least-once/best-effort**, not exactly-once. Recovery: confirm provider delivery status for the order/recipient before requeueing a stale/dead-letter confirmation email; never assume the first attempt failed just because local `markSent` is missing.
 
@@ -203,20 +212,28 @@ Optional `"id":"<outboxId>"` targets one message. The message returns to PENDING
 4. **Outbox delivery failures**: fix provider/configuration and requeue; outbox dedupe key prevents duplicate confirmation rows. Remember delivery is at-least-once: after a worker crash between provider acceptance and local success recording, check provider delivery logs before resending.
 5. **Stale reconciliation run**: expired lease is reclaimed on next run; verify no long-running worker remains.
 
-## Final validation summary (2026-12-17)
+## Linux CI verification workflow
 
-- `npx tsc --noEmit`: PASS.
-- `npm run lint`: PASS.
-- `npx prisma validate` with dummy localhost URLs: PASS.
-- `npx prisma generate`: PASS (default client regenerated).
-- `npm run test:m1` 11, `test:m2` 38, `test:recovery` 3, `test:m3` 12, `test:m4` 6, `test:m5` 10, `test:m6` 7, `test:m7` 10, `npm test` 62, `test:stripe:offline` 5: all passed.
-- `npm run test:payments:db` with disposable PostgreSQL + test WASM adapter: 8 passed in two runs; without env: 8 skipped. Native-engine run on fresh `zkr_native_verify`: 0 passed, 8 failed, 0 skipped (blocked DLL).
-- `npm run build` with explicit disposable DB and dummy Stripe test env: `✓ Compiled successfully`, then FAILED at static export (`/about`, `/sitemap.xml`) because the Application Control policy blocked the Prisma DLL. Production build is NOT VERIFIED on this machine.
-- Real local Redis integration: NOT RUN (no local service). Stripe legacy HTTP test was rewritten as strict offline signed webhook tests (5 passed).
+- Workflow: `.github/workflows/payment-verification.yml` (`Payment Verification`); triggers `push` to `master`, `pull_request` and `workflow_dispatch`; minimal `permissions: contents: read`; no secrets; no deployment job; concurrency cancels superseded runs on the same ref.
+- Job on `ubuntu-latest` (actual image `ubuntu-26.04`): Node 20 LTS via `actions/setup-node@v4`; `npm ci`; PostgreSQL 16 and Redis 7 service containers with health checks; guards for disposable targets and absent WASM variables; Prisma validate/generate; `prisma migrate deploy` + `migrate status`; native `test:payments:db`; legacy rehearsal on `zkr_ci_legacy`; production build with disposable DB and dummy Stripe/email values; all offline suites, `tsc --noEmit`, `lint`; real Redis `test:redis:integration`.
+- Actual run: https://github.com/Zakariaa-Adli/ZKR-Ecommerce/actions/runs/50028222967 — **completed / success** on commit `db59f28`. To run manually: `gh workflow run payment-verification.yml` (or Actions UI). Local `npm run test:redis:integration` without `REDIS_INTEGRATION_URL` skips 5 tests by design and is not real Redis evidence.
+- Runner note: GitHub reports a non-blocking Node 20 deprecation warning because `actions/checkout@v4` and `actions/setup-node@v4` run on Node 24 action runtime; application commands run on installed Node `20.20.2`.
 
-## M8 Stripe test-mode setup (BLOCKED until external credentials supplied)
+## Final validation summary (2026-12-17, Linux CI authoritative)
 
-Do not use live keys. Do not paste credentials into chat/logs. Required:
+- CI run: https://github.com/Zakariaa-Adli/ZKR-Ecommerce/actions/runs/50028222967 (commit `db59f28`) — completed / success; Ubuntu 26.04.1 LTS runner, Node `v20.20.2`, npm `10.8.2`, Prisma `5.14.0`, Next.js `14.2.35`.
+- `npx prisma validate` and `npx prisma generate`: PASS (normal Linux native client; no WASM variables).
+- Disposable PostgreSQL 16.16 (`127.0.0.1:5432/zkr_ci`): all 9 migrations applied with `prisma migrate deploy`; `prisma migrate status` up to date; legacy rehearsal on `zkr_ci_legacy` PASS.
+- `npm run test:payments:db`: **8 passed, 0 failed, 0 skipped** (DB-A–DB-H) with native Prisma; 0 native engine errors.
+- `npm run build` with disposable DB and dummy Stripe test/email values: **exit code 0**; `✓ Compiled successfully`; lint/types PASS; `✓ Generating static pages (48/48)`; static `/about` and `/sitemap.xml` generated.
+- `npm run test:redis:integration` on real Redis 7.4.12 (`redis:7-alpine`, `redis://127.0.0.1:6379/0`): **5 passed, 0 failed, 0 skipped** — real ioredis two-client shared atomic Lua counters, concurrent 24-request limit 5, pre/post-auth buckets, spoofed forwarded IP rejection, expiry/reset, production fail-closed 503, health endpoint HTTP 503.
+- Offline: `test:m1` 11, `test:m2` 38, `test:recovery` 3, `test:m3` 12, `test:m4` 6, `test:m5` 10, `test:m6` 7, `test:m7` 10, `npm test` 62, `test:stripe:offline` 5: all pass, 0 fail, 0 skip; `npx tsc --noEmit` PASS; `npm run lint` PASS.
+- Distinction: Linux native PostgreSQL = 8/8 (authoritative); Windows embedded PostgreSQL 19 WASM test adapter = 8/8 (test-only historical); M7 mocked Redis = 10/10; real Redis = 5/5 Linux CI; Stripe offline signed tests = 5/5; local Redis run without env = 5 skipped (guard).
+- Windows status remains historical: native Prisma run 0 pass / 8 fail / 0 skip (blocked DLL); build static export failed on blocked DLL. Windows policy unchanged; Linux CI supersedes for native/build/Redis evidence.
+
+## M8 Stripe test-mode setup (required to execute M8; external credentials not yet supplied)
+
+M8 readiness gate: **READY FOR M8** — ready to begin M8 only, not production-ready. Linux CI verification passed as recorded above. Do not use live keys. Do not paste credentials into chat/logs. Required:
 
 1. Authorized Stripe **test-mode** account/keys: `STRIPE_SECRET_KEY=sk_test_...`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_...` (existing checkout config), `STRIPE_EXPECTED_MODE=test`, and test webhook signing secret `STRIPE_WEBHOOK_SECRET=whsec_...`.
 2. A disposable approved PostgreSQL database with `DATABASE_URL` and `DIRECT_URL`; verify target host/name before migrating. Run migrations on it only.
