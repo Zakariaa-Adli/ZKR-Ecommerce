@@ -4,17 +4,37 @@ import {
   extractBearerOrHeaderSecret,
   verifyOperationalSecret,
 } from '@/lib/operational-auth';
-import {
-  getRequestRateLimitKey,
-  operationalRateLimiter,
-} from '@/lib/rate-limit';
+import { enforceOperationalRateLimit } from '@/lib/operational-rate-limit';
 import { createPrismaOperationalRepository } from '@/lib/operational-repository';
 import { requeueDeadLetterOutbox } from '@/lib/operational-health';
+import { readBoundedTextBody } from '@/lib/request-limits';
+
+const RECOVERY_BODY_MAX_BYTES = 16 * 1024;
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
+  const preAuthGate = await enforceOperationalRateLimit({
+    bucket: 'operations-recovery',
+    phase: 'pre_auth',
+    headers: request.headers,
+    limit: 60,
+    windowMs: 60_000,
+  });
+  if (!preAuthGate.ok) {
+    return NextResponse.json(
+      { error: preAuthGate.error },
+      {
+        status: preAuthGate.status,
+        headers:
+          preAuthGate.status === 429
+            ? { 'Retry-After': String(preAuthGate.retryAfterSeconds) }
+            : undefined,
+      }
+    );
+  }
+
   const expectedSecret = process.env.OPERATIONS_SECRET;
   if (!expectedSecret) {
     return NextResponse.json(
@@ -30,24 +50,40 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const limit = operationalRateLimiter.check(
-    getRequestRateLimitKey(request.headers, 'operations-recovery'),
-    { limit: 10, windowMs: 60_000 }
-  );
-  if (!limit.allowed) {
+  const postAuthGate = await enforceOperationalRateLimit({
+    bucket: 'operations-recovery',
+    phase: 'post_auth',
+    headers: request.headers,
+    limit: 10,
+    windowMs: 60_000,
+  });
+  if (!postAuthGate.ok) {
     return NextResponse.json(
-      { error: 'Rate limit exceeded' },
+      { error: postAuthGate.error },
       {
-        status: 429,
-        headers: { 'Retry-After': String(limit.retryAfterSeconds) },
+        status: postAuthGate.status,
+        headers:
+          postAuthGate.status === 429
+            ? { 'Retry-After': String(postAuthGate.retryAfterSeconds) }
+            : undefined,
       }
+    );
+  }
+
+  const bodyResult = await readBoundedTextBody(request, {
+    maxBytes: RECOVERY_BODY_MAX_BYTES,
+    requireJson: true,
+  });
+  if (!bodyResult.ok) {
+    return NextResponse.json(
+      { error: bodyResult.error },
+      { status: bodyResult.status }
     );
   }
 
   let body: { action?: unknown; id?: unknown; limit?: unknown } = {};
   try {
-    const text = await request.text();
-    if (text) body = JSON.parse(text);
+    if (bodyResult.text) body = JSON.parse(bodyResult.text);
   } catch {
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
   }

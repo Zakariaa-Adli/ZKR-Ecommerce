@@ -18,6 +18,7 @@ import {
   verifyPaymentConfirmation,
   verifySessionAssociation,
   expectedStripeLivemode,
+  expectedStripeLivemodeWithConfig,
 } from '../src/lib/payment-verification';
 import type { StripeCheckoutSession } from '../src/lib/checkout-types';
 import type { StripePaymentIntentShape as PiShape } from '../src/lib/payment-verification';
@@ -665,6 +666,49 @@ test('M3 uncertain or open sessions are never released by webhook', async () => 
   assert.equal(openAsync.body.status, 'needs_review');
   assert.equal(repo3.orders.get('order_1')?.status, 'PENDING');
 });
+
+test('M3 explicit Stripe mode config fails closed on missing or contradictory settings', () => {
+  const baseEnv: NodeJS.ProcessEnv = {
+    NODE_ENV: 'development',
+    STRIPE_SECRET_KEY: 'sk_test_123',
+    NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: 'pk_test_123',
+    STRIPE_EXPECTED_MODE: 'test',
+  };
+  const ok = expectedStripeLivemodeWithConfig({ env: baseEnv });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.expectedLivemode, false);
+  assert.equal(ok.reason, undefined);
+
+  const liveEnv: NodeJS.ProcessEnv = {
+    NODE_ENV: 'development',
+    STRIPE_SECRET_KEY: 'sk_live_123',
+    NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: 'pk_live_123',
+    STRIPE_EXPECTED_MODE: 'live',
+  };
+  assert.equal(expectedStripeLivemodeWithConfig({ env: liveEnv }).expectedLivemode, true);
+
+  assert.equal(expectedStripeLivemodeWithConfig({ env: { ...baseEnv, STRIPE_EXPECTED_MODE: undefined } }).ok, false);
+  assert.equal(
+    expectedStripeLivemodeWithConfig({ env: { ...baseEnv, STRIPE_EXPECTED_MODE: 'production' } }).reason,
+    'STRIPE_EXPECTED_MODE_MISSING_OR_INVALID'
+  );
+  assert.equal(
+    expectedStripeLivemodeWithConfig({ env: { ...baseEnv, STRIPE_EXPECTED_MODE: 'live', NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: 'pk_live_123' } }).ok, false
+  );
+  assert.equal(
+    expectedStripeLivemodeWithConfig({ env: { ...baseEnv, NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: 'pk_live_123' } }).reason,
+    'STRIPE_KEY_MODE_MISMATCH'
+  );
+  assert.equal(expectedStripeLivemodeWithConfig({ env: { ...baseEnv, STRIPE_SECRET_KEY: 'sk_live_123', NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: 'pk_live_123' } }).ok, false);
+  assert.equal(
+    expectedStripeLivemodeWithConfig({ env: { ...baseEnv, STRIPE_SECRET_KEY: 'sk_unknown_123' } }).reason,
+    'STRIPE_SECRET_KEY_MODE_UNKNOWN'
+  );
+  assert.equal(expectedStripeLivemodeWithConfig({ env: { ...baseEnv, STRIPE_SECRET_KEY: undefined } }).ok, false);
+  assert.equal(expectedStripeLivemode('rk_live_123'), true);
+  assert.equal(expectedStripeLivemode('sk_test_123'), false);
+});
+
 
 test('M3 livemode helper distinguishes test and live secret keys', () => {
   assert.equal(expectedStripeLivemode('sk_test_123'), false);

@@ -3,10 +3,7 @@ import {
   extractBearerOrHeaderSecret,
   verifyOperationalSecret,
 } from '@/lib/operational-auth';
-import {
-  getRequestRateLimitKey,
-  operationalRateLimiter,
-} from '@/lib/rate-limit';
+import { enforceOperationalRateLimit } from '@/lib/operational-rate-limit';
 import { createPrismaOperationalRepository } from '@/lib/operational-repository';
 import { buildOperationalSnapshot } from '@/lib/operational-health';
 
@@ -14,6 +11,26 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
+  const preAuthGate = await enforceOperationalRateLimit({
+    bucket: 'operations-metrics',
+    phase: 'pre_auth',
+    headers: request.headers,
+    limit: 120,
+    windowMs: 60_000,
+  });
+  if (!preAuthGate.ok) {
+    return NextResponse.json(
+      { error: preAuthGate.error },
+      {
+        status: preAuthGate.status,
+        headers:
+          preAuthGate.status === 429
+            ? { 'Retry-After': String(preAuthGate.retryAfterSeconds) }
+            : undefined,
+      }
+    );
+  }
+
   const expectedSecret = process.env.OPERATIONS_SECRET;
   if (!expectedSecret) {
     return NextResponse.json(
@@ -29,16 +46,22 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const limit = operationalRateLimiter.check(
-    getRequestRateLimitKey(request.headers, 'operations-metrics'),
-    { limit: 120, windowMs: 60_000 }
-  );
-  if (!limit.allowed) {
+  const postAuthGate = await enforceOperationalRateLimit({
+    bucket: 'operations-metrics',
+    phase: 'post_auth',
+    headers: request.headers,
+    limit: 120,
+    windowMs: 60_000,
+  });
+  if (!postAuthGate.ok) {
     return NextResponse.json(
-      { error: 'Rate limit exceeded' },
+      { error: postAuthGate.error },
       {
-        status: 429,
-        headers: { 'Retry-After': String(limit.retryAfterSeconds) },
+        status: postAuthGate.status,
+        headers:
+          postAuthGate.status === 429
+            ? { 'Retry-After': String(postAuthGate.retryAfterSeconds) }
+            : undefined,
       }
     );
   }

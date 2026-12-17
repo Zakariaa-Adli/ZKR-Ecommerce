@@ -13,7 +13,7 @@ import {
   sanitizeStripeFailure,
   verifyStripeSessionForAttempt,
 } from './checkout-idempotency';
-import { expectedStripeLivemode } from './payment-verification';
+import { expectedStripeLivemodeWithConfig } from './payment-verification';
 import {
   ActiveCheckoutConflictError,
   CheckoutRequestError,
@@ -552,11 +552,18 @@ async function createStripeSession(
     };
   }
 
+  const stripeMode = expectedStripeLivemodeWithConfig();
+  if (!stripeMode.ok) {
+    const reason = `STRIPE_MODE_CONFIG_${stripeMode.reason ?? 'INVALID'}`;
+    await flagReview(deps, attempt, reason, logger);
+    return review(attempt, reason);
+  }
+
   const verification = verifyStripeSessionForAttempt(
     session,
     attempt,
     attempt.order,
-    expectedStripeLivemode()
+    stripeMode.expectedLivemode
   );
   if (!verification.ok) {
     const reason = `SESSION_VERIFICATION_${verification.reason}`;
@@ -731,11 +738,18 @@ async function recoverKnownSession(
     };
   }
 
+  const stripeMode = expectedStripeLivemodeWithConfig();
+  if (!stripeMode.ok) {
+    const reason = `STRIPE_MODE_CONFIG_${stripeMode.reason ?? 'INVALID'}`;
+    await flagReview(deps, attempt, reason, logger);
+    return review(attempt, reason);
+  }
+
   const verification = verifyStripeSessionForAttempt(
     session,
     attempt,
     attempt.order,
-    expectedStripeLivemode()
+    stripeMode.expectedLivemode
   );
   if (!verification.ok) {
     const reason = `SESSION_VERIFICATION_${verification.reason}`;
@@ -974,11 +988,18 @@ async function reconcileAfterRetention(
   }
 
   const session = matching[0];
+  const stripeMode = expectedStripeLivemodeWithConfig();
+  if (!stripeMode.ok) {
+    const reason = `STRIPE_MODE_CONFIG_${stripeMode.reason ?? 'INVALID'}`;
+    await flagReview(deps, attempt, reason, logger);
+    return review(attempt, reason);
+  }
+
   const verification = verifyStripeSessionForAttempt(
     session,
     attempt,
     attempt.order,
-    expectedStripeLivemode()
+    stripeMode.expectedLivemode
   );
   if (!verification.ok) {
     const reason = `SESSION_VERIFICATION_${verification.reason}`;

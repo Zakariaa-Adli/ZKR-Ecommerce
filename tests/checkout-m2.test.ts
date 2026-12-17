@@ -1,4 +1,9 @@
 import test from 'node:test';
+
+// Offline checkout tests run with an explicit Stripe test-mode configuration.
+process.env.STRIPE_EXPECTED_MODE = 'test';
+process.env.STRIPE_SECRET_KEY = 'sk_test_offline';
+process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY = 'pk_test_offline';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';

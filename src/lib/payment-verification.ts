@@ -68,8 +68,12 @@ export function expectedStripeLivemodeWithConfig(
     return { ok: false, expectedLivemode: false, reason: 'STRIPE_EXPECTED_MODE_MISSING_OR_INVALID' };
   }
 
-  const secretIsLive = secretKey?.startsWith('sk_live_') || secretKey?.startsWith('rk_live_');
-  const secretIsTest = secretKey?.startsWith('sk_test_') || secretKey?.startsWith('rk_test_');
+  if (!secretKey) {
+    return { ok: false, expectedLivemode, reason: 'STRIPE_SECRET_KEY_MISSING' };
+  }
+
+  const secretIsLive = secretKey.startsWith('sk_live_') || secretKey.startsWith('rk_live_');
+  const secretIsTest = secretKey.startsWith('sk_test_') || secretKey.startsWith('rk_test_');
   const publishableIsLive = publishableKey?.startsWith('pk_live_') || publishableKey?.startsWith('rk_live_');
   const publishableIsTest = publishableKey?.startsWith('pk_test_') || publishableKey?.startsWith('rk_test_');
 

@@ -8,6 +8,14 @@ import {
 } from '../src/lib/structured-logger';
 import { InMemoryRateLimiter } from '../src/lib/rate-limit';
 import {
+  OperationalRedisRateLimiter,
+  REDIS_FIXED_WINDOW_SCRIPT,
+  enforceOperationalRateLimit,
+  getTrustedClientIp,
+  operationalRateLimitKey,
+} from '../src/lib/operational-rate-limit';
+import { readBoundedTextBody } from '../src/lib/request-limits';
+import {
   buildOperationalSnapshot,
   requeueDeadLetterOutbox,
   type OperationalCounts,
@@ -242,4 +250,222 @@ test('M7 recovery requeues dead-letter outbox within bounds and validates IDs', 
     now: NOW,
   });
   assert.deepEqual(invalid, { error: 'INVALID_OUTBOX_ID' });
+});
+
+test('M7 operational rate limit uses one atomic Redis script and enforces the window', async () => {
+  assert.match(REDIS_FIXED_WINDOW_SCRIPT, /INCR/);
+  assert.match(REDIS_FIXED_WINDOW_SCRIPT, /PEXPIRE/);
+  assert.match(REDIS_FIXED_WINDOW_SCRIPT, /PTTL/);
+
+  const counts = new Map<string, number>();
+  const calls: Array<{ numKeys: number; args: Array<string | number> }> = [];
+  const fakeRedis = {
+    async eval(_script: string, numKeys: number, ...args: Array<string | number>) {
+      calls.push({ numKeys, args });
+      const key = String(args[0]);
+      const next = (counts.get(key) ?? 0) + 1;
+      counts.set(key, next);
+      return [next, Number(args[2])];
+    },
+  };
+  const limiter = new OperationalRedisRateLimiter({
+    redis: fakeRedis,
+    env: { NODE_ENV: 'production' },
+  });
+
+  const first = await limiter.check('ops:test:post_auth:ip', {
+    limit: 2,
+    windowMs: 60_000,
+  });
+  assert.equal(first.allowed, true);
+  assert.equal(first.remaining, 1);
+
+  const second = await limiter.check('ops:test:post_auth:ip', {
+    limit: 2,
+    windowMs: 60_000,
+  });
+  assert.equal(second.allowed, true);
+  assert.equal(second.remaining, 0);
+
+  const third = await limiter.check('ops:test:post_auth:ip', {
+    limit: 2,
+    windowMs: 60_000,
+  });
+  assert.equal(third.allowed, false);
+  if (!third.allowed) {
+    assert.equal(third.status, 429);
+    assert.equal(third.retryAfterSeconds, 60);
+    assert.equal(third.reason, 'RATE_LIMITED');
+  }
+  assert.equal(calls.length, 3);
+  assert.equal(calls[0].numKeys, 1);
+  assert.equal(calls[0].args[0], 'ops:test:post_auth:ip');
+  assert.equal(calls[0].args[1], '2');
+  assert.equal(calls[0].args[2], '60000');
+});
+
+test('M7 operational rate limit fails closed in production without Redis and degrades safely otherwise', async () => {
+  const productionNoRedis = new OperationalRedisRateLimiter({
+    redis: null,
+    env: { NODE_ENV: 'production' },
+  });
+  const blocked = await productionNoRedis.check('ops:k', {
+    limit: 10,
+    windowMs: 60_000,
+  });
+  assert.equal(blocked.allowed, false);
+  if (!blocked.allowed) {
+    assert.equal(blocked.status, 503);
+    assert.equal(blocked.reason, 'RATE_LIMIT_UNAVAILABLE');
+  }
+
+  const productionError = new OperationalRedisRateLimiter({
+    redis: {
+      async eval() {
+        throw new Error('redis down');
+      },
+    },
+    env: { NODE_ENV: 'production' },
+  });
+  const errorDecision = await productionError.check('ops:k', {
+    limit: 10,
+    windowMs: 60_000,
+  });
+  assert.equal(errorDecision.allowed, false);
+  if (!errorDecision.allowed) assert.equal(errorDecision.status, 503);
+
+  const devFallback = new OperationalRedisRateLimiter({
+    redis: null,
+    env: { NODE_ENV: 'development' },
+  });
+  const allowed = await devFallback.check('ops:k', {
+    limit: 1,
+    windowMs: 60_000,
+    now: NOW.getTime(),
+  });
+  assert.equal(allowed.allowed, true);
+  const limited = await devFallback.check('ops:k', {
+    limit: 1,
+    windowMs: 60_000,
+    now: NOW.getTime() + 1000,
+  });
+  assert.equal(limited.allowed, false);
+  if (!limited.allowed) assert.equal(limited.status, 429);
+
+  const gate = await enforceOperationalRateLimit({
+    bucket: 'operations-test',
+    phase: 'pre_auth',
+    headers: new Headers(),
+    limit: 10,
+    windowMs: 60_000,
+    limiter: productionNoRedis,
+    env: { NODE_ENV: 'production' },
+  });
+  assert.equal(gate.ok, false);
+  if (!gate.ok) {
+    assert.equal(gate.status, 503);
+    assert.equal(gate.error, 'Rate limit service unavailable');
+  }
+});
+
+test('M7 trusted client IP ignores arbitrary forwarding headers and separates pre and post auth buckets', () => {
+  const spoofed = new Headers({
+    'x-forwarded-for': '203.0.113.9, 10.0.0.1',
+    'x-real-ip': '203.0.113.10',
+  });
+  assert.equal(getTrustedClientIp(spoofed, {}), 'unknown-client');
+  assert.equal(
+    getTrustedClientIp(spoofed, { OPERATIONAL_CLIENT_IP_HEADER: 'x-forwarded-for' }),
+    'unknown-client'
+  );
+
+  const trusted = new Headers({
+    'x-forwarded-for': '203.0.113.9',
+    'x-edge-client-ip': '198.51.100.7, 10.0.0.2',
+  });
+  const env = { OPERATIONAL_CLIENT_IP_HEADER: 'x-edge-client-ip' };
+  assert.equal(getTrustedClientIp(trusted, env), '198.51.100.7');
+
+  const preKey = operationalRateLimitKey('operations-recovery', 'pre_auth', trusted, env);
+  const postKey = operationalRateLimitKey('operations-recovery', 'post_auth', trusted, env);
+  assert.equal(preKey, 'ops:operations-recovery:pre_auth:198.51.100.7');
+  assert.equal(postKey, 'ops:operations-recovery:post_auth:198.51.100.7');
+  assert.notEqual(preKey, postKey);
+});
+
+test('M7 bounded body reader rejects oversized or non-JSON payloads and keeps raw text', async () => {
+  const okRequest = new Request('http://localhost/webhook', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json; charset=utf-8' },
+    body: '{"ok":true}',
+  });
+  const ok = await readBoundedTextBody(okRequest, {
+    maxBytes: 64,
+    requireJson: true,
+  });
+  assert.equal(ok.ok, true);
+  if (ok.ok) assert.equal(ok.text, '{"ok":true}');
+
+  const declaredLarge = new Request('http://localhost/webhook', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'content-length': '1000',
+    },
+    body: '{}',
+  });
+  const declared = await readBoundedTextBody(declaredLarge, {
+    maxBytes: 64,
+    requireJson: true,
+  });
+  assert.equal(declared.ok, false);
+  if (!declared.ok) {
+    assert.equal(declared.status, 413);
+    assert.equal(declared.error, 'PAYLOAD_TOO_LARGE');
+  }
+
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('{"data":"'));
+      controller.enqueue(new TextEncoder().encode('x'.repeat(200)));
+      controller.close();
+    },
+  });
+  const streamed = new Request('http://localhost/webhook', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: stream,
+    duplex: 'half',
+  } as RequestInit);
+  const streamedResult = await readBoundedTextBody(streamed, {
+    maxBytes: 64,
+    requireJson: true,
+  });
+  assert.equal(streamedResult.ok, false);
+  if (!streamedResult.ok) assert.equal(streamedResult.status, 413);
+
+  const wrongType = new Request('http://localhost/webhook', {
+    method: 'POST',
+    headers: { 'content-type': 'text/plain' },
+    body: 'hello',
+  });
+  const wrongResult = await readBoundedTextBody(wrongType, {
+    maxBytes: 64,
+    requireJson: true,
+  });
+  assert.equal(wrongResult.ok, false);
+  if (!wrongResult.ok) {
+    assert.equal(wrongResult.status, 415);
+    assert.equal(wrongResult.error, 'UNSUPPORTED_MEDIA_TYPE');
+  }
+
+  const emptyRequest = new Request('http://localhost/webhook', {
+    method: 'POST',
+  });
+  const empty = await readBoundedTextBody(emptyRequest, {
+    maxBytes: 64,
+    requireJson: true,
+  });
+  assert.equal(empty.ok, true);
+  if (empty.ok) assert.equal(empty.text, '');
 });
