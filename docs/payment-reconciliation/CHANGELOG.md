@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-17 — Environment validation and native Prisma verification
+
+- Native Prisma diagnosis: Node `v24.21.0`, npm `11.19.0`, Prisma `5.14.0`. Normal client initialization fails with `PrismaClientInitializationError` because Windows Code Integrity policy blocks `query_engine-windows.dll.node` (Event IDs 3033/3077, Enterprise signing level policy `{0283ac0f-fff1-49ae-ada1-8a933130cad6}`). `query-engine-windows.exe` is Permission denied; schema engine, `prisma migrate deploy`, `prisma validate` and `prisma generate` work. Cause is host policy, not project code. No security policy changed.
+- Fresh disposable PostgreSQL 19 (`zkr_native_verify`, loopback `127.0.0.1:55433`) applied all 9 migrations; 43 tables, 5 `NOT VALID` checks and partial unique index verified. Native-engine `npm run test:payments:db` result: 0 passed, 8 failed, 0 skipped (blocked DLL; not native verification). WASM-adapter 8/8 result remains test-only evidence.
+- `npm run build` with explicit disposable DB and dummy Stripe test/email values: `✓ Compiled successfully`, then static export failed (`/about`, `/sitemap.xml`) due blocked Prisma DLL. Build NOT VERIFIED.
+- Real local Redis integration NOT RUN: no redis-server/redis-cli/Docker/WSL/Memurai/Valkey available. M7 mocked Redis tests remain 10/10; real service verification is pending.
+- `tests/stripe.webhook.test.ts` rewritten at `3ef4d506e5678d3b19a7a5330c2649846e235663` for strict offline signed webhook verification with mocked Stripe responses; `npm run test:stripe:offline` 5 passed. All offline suites pass; tsc, lint, prisma validate/generate pass. M8 remains **NOT READY** due host native/build blocker and missing Stripe test credentials/webhook forwarding.
+
 ## 2026-12-17 — Final verification, Batch F fixes, PostgreSQL integration and migration rehearsal
 
 - Code commit `f9cb5001e2447f405a07a37dc7ace86568bdec68`: `fix(payments): bound dead-letter requeue and redact email errors`.

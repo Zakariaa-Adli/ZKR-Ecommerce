@@ -70,15 +70,43 @@
 - `npm test`: 62 passed.
 - `npm run test:payments:db` with disposable PostgreSQL + WASM test adapter: 8 passed, 0 failed, 0 skipped (two runs).
 - `npm run test:payments:db` without integration env: 8 skipped (expected guard).
-- `npm run test:stripe:offline`: not counted (M8 opt-in gate).
+- `npm run test:stripe:offline`: 5 passed, 0 failed, 0 skipped (rewritten strict offline suite).
 - `npm run build` with explicit disposable DB and dummy Stripe test env: compiled, then FAILED at static export (`/about`, `/sitemap.xml`) because the Application Control policy blocked `query_engine-windows.dll.node`. This is an environment blocker, not a code regression; production build remains NOT VERIFIED.
+
+## Environment validation (2026-12-17)
+
+### Native Prisma diagnosis
+
+- Versions: Node.js `v24.21.0`, npm `11.19.0`, Prisma CLI/Client `5.14.0`, Windows x64; engine files exist in `node_modules/.prisma/client` and `node_modules/@prisma/engines`.
+- Normal Prisma Client initialization fails: `PrismaClientInitializationError` — `Unable to require(C:\Users\admin\Documents\ZKR-Ecommerce\node_modules\.prisma\client\query_engine-windows.dll.node)`; `Details: An Application Control policy has blocked this file.` The same error occurs for `npx prisma --version` on the `@prisma/engines` DLL copy. `query-engine-windows.exe` returns Permission denied; `schema-engine-windows.exe --version`, `prisma validate`, `prisma generate` and `prisma migrate deploy` work.
+- Windows Code Integrity Operational log shows Event IDs `3033` and `3077` for both DLL paths: `did not meet the Enterprise signing level requirements or violated code integrity policy (Policy ID:{0283ac0f-fff1-49ae-ada1-8a933130cad6})`. AppLocker effective policy is empty; registry shows `VerifiedAndReputablePolicyState=1`, `SAC_EnforcementReason=1`; VBS is running. No WSL distribution, Docker, local PostgreSQL or Redis binaries are available.
+- Root cause is the host code-integrity policy, not project code or Prisma configuration. No security policy was disabled or bypassed. Native Prisma verification is **BLOCKED** on this host.
+
+### Disposable PostgreSQL and native test attempt
+
+- Fresh disposable PostgreSQL 19 cluster via temporary `embedded-postgres@19.0.0-beta.20`, loopback `127.0.0.1:55433`, database `zkr_native_verify`; SQL identity confirmed `current_database=zkr_native_verify`, user `postgres`, address `127.0.0.1/32`. No Neon or `.env.local` use.
+- `npx prisma migrate deploy` applied all 9 migrations in order; `prisma migrate status` reported up to date. Schema inspection: 43 tables, 9 applied migrations, 5 `NOT VALID` CHECK constraints (`convalidated=false`), partial unique index present.
+- `npm run test:payments:db` with normal generated Prisma Client and no WASM variables: **0 passed, 8 failed, 0 skipped**; DB-A–DB-H all fail before database work with the blocked DLL error. Native-engine PostgreSQL tests remain **NOT VERIFIED**. Earlier WASM-adapter 8/8 result remains test-only evidence, not native evidence.
+
+### Production build
+
+- `npm run build` with explicit disposable PostgreSQL and dummy Stripe test/email values: `✓ Compiled successfully`, then type/lint checks and page data collection; static export exited `1` with the blocked DLL error for `/about` and `/sitemap.xml`. Build remains **NOT VERIFIED** on this host.
+
+### Redis
+
+- No local `redis-server`, `redis-cli`, Docker, WSL, Memurai or Valkey service is available. Real Redis integration was **NOT RUN**. Existing M7 mocked tests cover the atomic Lua script, fail-closed production behavior, trusted IP handling and pre/post-auth buckets (10 passed); they do not replace real Redis verification.
+
+### Legacy Stripe test
+
+- Rewritten at `3ef4d506e5678d3b19a7a5330c2649846e235663`: local Stripe signature verification + mocked Session/PaymentIntent responses; no Stripe API calls, database or build. `npm run test:stripe:offline`: **5 passed, 0 failed, 0 skipped**. It covers signature, mode, association, amount, currency, release rules, duplicate delivery and unconfigured refund events.
 
 ## Remaining / blocked
 
-- **M8 readiness: NOT READY FOR M8.** All critical/high findings F-01–F-15 are verified in code and real PostgreSQL tests pass, but production build cannot complete on this machine (native Prisma engine blocked), and M8 needs real Stripe test-mode credentials and webhook forwarding.
+- **M8 readiness: NOT READY FOR M8.** F-01–F-15 are PASS in code/tests and WASM-adapter PostgreSQL tests passed 8/8, but native Prisma verification and production build are blocked by host code-integrity policy, and M8 needs real Stripe test-mode credentials/webhook forwarding.
 - External Stripe test mode: authorized `sk_test_...`, `pk_test_...`, `STRIPE_EXPECTED_MODE=test`, test `STRIPE_WEBHOOK_SECRET`, webhook forwarding endpoint/Stripe CLI, and a running app build. Not provided.
-- Real Redis integration test for shared rate limits: not available; unit tests use mocked Redis.
-- Legacy `tests/stripe.webhook.test.ts` stays gated behind `STRIPE_TEST_MODE_E2E=1` and must be rewritten for strict verification under M8.
+- Real Redis integration test for shared rate limits: not run; no local disposable Redis service is available. M7 mocked tests pass 10/10.
+- Host restriction: Windows code-integrity policy blocks the Prisma query engine DLL/EXE (Enterprise signing level, policy `{0283ac0f-fff1-49ae-ada1-8a933130cad6}`). Native database tests and `npm run build` static export cannot run here. A supported clean Linux/CI runner or unrestricted Windows dev environment is required.
+- Legacy `tests/stripe.webhook.test.ts` was rewritten for strict offline verification and passes 5/5; real Stripe test-mode API verification is still part of M8.
 - Production migration/deployment not authorized and not performed. All migrations remain applied only to the disposable databases.
 - Refund restock policy and admin UI exposure of refund/review workflows need follow-up UX work; not browser-tested.
 - `prisma migrate deploy` is the only supported apply command; Prisma schema does not model the M6 partial index or CHECK constraints.
@@ -93,7 +121,7 @@
 
 ## Exact next steps for M8
 
-1. Run on an environment where the Prisma engine is permitted so `npm run build` succeeds, and provide authorized Stripe test-mode keys, test webhook secret and forwarding.
-2. Apply all migrations to a fresh disposable database on that environment and run `npm run test:payments:db` without the WASM test workaround.
-3. Execute the M8 checklist in `TESTING_AND_OPERATIONS.md`, including rewriting legacy `tests/stripe.webhook.test.ts` and testing with a real Redis instance if available.
-4. Only after approval and backup, plan production migration and scheduler configuration. Do not use production Stripe keys or production DB for tests.
+1. Move to a clean supported Linux environment or unrestricted Windows/CI runner where the native Prisma engine is allowed. Confirm `npm run build` succeeds and run native `npm run test:payments:db` against a fresh disposable PostgreSQL database (expected DB-A–DB-H 8/8).
+2. Provide authorized Stripe test-mode credentials, test webhook secret and webhook forwarding; run the M8 checklist in `TESTING_AND_OPERATIONS.md`.
+3. Run the Redis integration checks against a real local disposable Redis/Valkey service on that environment; retain M7 mock results separately until then.
+4. Only after approval and backup, plan production migration and scheduler configuration. Do not use production Stripe keys, Neon or production DB for tests.

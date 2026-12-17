@@ -403,3 +403,44 @@ Earlier entries in this log used shifted labels for some findings (for example F
 
 - Baseline `71d1f0b1119dc8e67610767d3a0670b765a402cb`; verification code commit `f9cb5001e2447f405a07a37dc7ace86568bdec68`; docs commit on top. Both pushed to `origin/master` on 2026-12-17; no force-push, no amend. Protected `public/logo.png` (deleted in user worktree) and `public/ZKR-Monochrome White.jpg` untouched and uncommitted.
 - M8 verdict: **NOT READY FOR M8** — all F-01–F-15 are PASS in code/tests with stated limitations, but production build is blocked on this machine and Stripe test credentials/webhook forwarding are not provided. Production remains untouched.
+
+## 2026-12-17 — Environment validation and native Prisma verification
+
+### Native Prisma diagnosis
+
+- Environment: Windows x64, Node.js `v24.21.0`, npm `11.19.0`, Prisma CLI/Client `5.14.0`. Installed engines: `node_modules/.prisma/client/query_engine-windows.dll.node`, `node_modules/.prisma/client/query-engine-windows.exe`, `node_modules/@prisma/engines/query_engine-windows.dll.node` and `schema-engine-windows.exe`.
+- Normal Prisma Client query fails with `PrismaClientInitializationError`: `Unable to require(C:\Users\admin\Documents\ZKR-Ecommerce\node_modules\.prisma\client\query_engine-windows.dll.node)`; `Details: An Application Control policy has blocked this file.` `npx prisma --version` fails on the `@prisma/engines` DLL copy with the same error. `query-engine-windows.exe --version` returns `Permission denied`; `schema-engine-windows.exe --version` succeeds (`schema-engine-cli e9771e62de70f79a5e1c604a2d7c8e2a0a874b48`), and `prisma validate`, `prisma generate`, `prisma migrate deploy` work.
+- Windows Code Integrity Operational log evidence (read-only `Get-WinEvent`): Event IDs `3033` and `3077` for both DLL paths state the files `did not meet the Enterprise signing level requirements or violated code integrity policy (Policy ID:{0283ac0f-fff1-49ae-ada1-8a933130cad6})`. `Get-AppLockerPolicy -Effective` shows empty RuleCollections; registry `HKLM\SYSTEM\CurrentControlSet\Control\CI\Policy` shows `VerifiedAndReputablePolicyState=1`, `SAC_EnforcementReason=1`; VBS status is running. `wsl` has no installed distribution; `docker`, `redis-server`, `redis-cli`, `psql`, `pg_ctl`, `postgres`, Memurai and Valkey are absent.
+- Root cause: host code-integrity/signing policy blocks Prisma native query engine binaries. This is environmental, not a project code/config defect. No security policy was disabled, bypassed or changed; no dependency/config workaround was added.
+
+### Native PostgreSQL attempt (fresh disposable database)
+
+- Temporary disposable PostgreSQL 19 via `embedded-postgres@19.0.0-beta.20` under system temp, loopback `127.0.0.1:55433`, database `zkr_native_verify`. SQL check: `current_database=zkr_native_verify`, `current_user=postgres`, `inet_server_addr=127.0.0.1/32`. No Neon or `.env.local` connection was used.
+- `npx prisma migrate deploy` applied all 9 migrations in order (`DEPLOY_EXIT=0`); `npx prisma migrate status` reported `Database schema is up to date!`. Node `pg` inspection confirmed 43 public tables, 9 applied migrations, 5 `NOT VALID` CHECK constraints (`convalidated=false`) and the partial unique index `reconciliation_runs_single_running_job_key`.
+- Native-engine attempt: `npm run test:payments:db` with `PAYMENT_DB_INTEGRATION_URL` set to the disposable URL, `PAYMENT_DB_INTEGRATION_CONFIRM_DISPOSABLE=1`, normal generated Prisma Client and all WASM variables unset (`env -u PAYMENT_DB_USE_PG_DRIVER -u PAYMENT_DB_GENERATED_CLIENT -u PAYMENT_DB_PG_ADAPTER_MODULE`). Result: **8 tests, 0 passed, 8 failed, 0 skipped**. DB-A–DB-H all failed before database work with `PrismaClientInitializationError` and the blocked DLL. Native PostgreSQL tests were NOT verified. Earlier WASM-adapter 8/8 result remains test-only evidence.
+
+### Production build
+
+- Command: `npm run build` with `DATABASE_URL`/`DIRECT_URL` set to the disposable cluster, dummy Stripe test values (`STRIPE_EXPECTED_MODE=test`, `sk_test_build_only`, `pk_test_build_only`, dummy webhook secret), dummy auth secrets and dummy email sender; no production service used. Result: **FAIL (`BUILD_EXIT=1`)**. Next.js reported `✓ Compiled successfully`, then failed during page data/static export (`/about` and `/sitemap.xml`) because the Application Control policy blocked `query_engine-windows.dll.node`. No project compile/type error was found; build remains NOT VERIFIED on this host.
+
+### Redis integration
+
+- Real local Redis test: **NOT RUN**. No local `redis-server`, `redis-cli`, Docker, Compose, WSL distribution, Memurai or Valkey service is available. Existing M7 mocked Redis tests pass 10/10 (atomic Lua script invocation, production fail-closed 503, trusted IP rejection, pre/post-auth buckets) and are retained as mock evidence only.
+
+### Legacy Stripe webhook test review and rewrite
+
+- `tests/stripe.webhook.test.ts` conflicted with current strict verification: it sent metadata-only webhook payloads, expected order/refund changes without authoritative Session/PaymentIntent/Refund retrieval, assumed the production webhook route could run without strict fields, and required a build/DB that is unavailable here.
+- Rewritten in commit `3ef4d506e5678d3b19a7a5330c2649846e235663` as an offline strict suite: real local Stripe test signatures via `constructEvent`, mocked Session/PaymentIntent responses, no API calls, no DB and no build. Coverage: missing/tampered/wrong-secret signatures; valid verified payment and duplicate event delivery; event/session livemode mode, metadata, order reference, amount, currency, Session state and PaymentIntent checks; expired/async-failed/paid release rules; unhandled and unconfigured refund events. Metadata-only `charge.refunded` behavior was intentionally removed because verified refunds require local refund records and are covered by M5/DB-C.
+- Result: `npm run test:stripe:offline` = **5 passed, 0 failed, 0 skipped** (`LEGACY_TEST_EXIT=0`).
+
+### Validation results
+
+- `npx tsc --noEmit`: PASS; `npm run lint`: PASS; `npx prisma validate` with dummy localhost URLs: PASS; `npx prisma generate`: PASS (Prisma Client 5.14.0).
+- `test:m1` 11, `test:m2` 38, `test:recovery` 3, `test:m3` 12, `test:m4` 6, `test:m5` 10, `test:m6` 7, `test:m7` 10, `npm test` 62, `test:stripe:offline` 5: all pass, 0 fail, 0 skip.
+- `npm run test:payments:db`: native-engine run 0 pass / 8 fail / 0 skip (blocked DLL); prior WASM-adapter run 8 pass; without integration env 8 skipped.
+- `npm run build`: compiled successfully, static export FAIL (blocked Prisma DLL).
+
+### Git / readiness
+
+- Baseline `c41d2f09628750f25cb877d1bb203b616503ad29`; test rewrite commit `3ef4d506e5678d3b19a7a5330c2649846e235663`; documentation update on top. Commits pushed to `origin/master` on 2026-12-17 without force-push/amend. Protected `public/logo.png` (user worktree deletion) and `public/ZKR-Monochrome White.jpg` untouched and uncommitted.
+- M8 verdict remains **NOT READY FOR M8**: F-01–F-15 remain PASS, but native Prisma verification and production build are blocked on this host, real Redis integration is not run, and Stripe test-mode credentials/webhook forwarding are absent.

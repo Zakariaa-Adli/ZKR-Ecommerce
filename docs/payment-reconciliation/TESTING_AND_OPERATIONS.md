@@ -16,9 +16,10 @@ npm run test:m5          # refund lifecycle (10 tests)
 npm run test:m6          # reconciliation worker and auth helper (7 tests)
 npm run test:m7          # logging, rate limit, health snapshot, recovery, body/email redaction (10 tests)
 npm test                 # base security/policy suite (62 tests)
+npm run test:stripe:offline # strict local signed webhook verification with mocked Stripe responses (5 tests)
 ```
 
-All M1–M7 suites are **offline/mocked/in-memory**; they do not contact Stripe or PostgreSQL and do not prove database concurrency. Real database concurrency is covered separately by `npm run test:payments:db` against a disposable PostgreSQL instance (see below). `npm run test:stripe:offline` is gated behind M8 (`STRIPE_TEST_MODE_E2E=1`) and is not counted as passing.
+All M1–M7 suites are **offline/mocked/in-memory**; they do not contact Stripe or PostgreSQL and do not prove database concurrency. Real database concurrency is covered separately by `npm run test:payments:db` against a disposable PostgreSQL instance (see below). `npm run test:stripe:offline` is an offline suite with local Stripe signature verification and mocked Session/PaymentIntent responses; it makes no Stripe API calls and requires no database or production build.
 
 ## TypeScript, lint and Prisma validation
 
@@ -121,7 +122,17 @@ Without those variables the suite reports tests as skipped. A skipped result is 
 
 Current integration coverage in `tests/payment-db.integration.test.ts` (8 tests): DB-A PAID confirmation/consumption/rollback/idempotency; DB-B concurrent refund reservation; DB-C refund attachment monotonicity/conflict and concurrent webhook-before-attachment race; DB-D outbox lease-token fencing and expired-lease reclaim; DB-E reconciliation lease renewal/takeover/fencing and bounded dead-letter requeue; DB-F `NOT VALID` CHECK constraints rejecting invalid money/quantity/stock values; DB-G webhook release rules for open, paid, complete-unpaid, late-paid, duplicate and expired events; DB-H concurrent dead-letter requeues and concurrent outbox claims. Note: mission-requested DB-D inventory release is covered by project DB-G; operational workers by DB-D/DB-E/DB-H; schema invariants by DB-F.
 
-Real PostgreSQL result (2026-12-17, `zkr_audit` after full migration chain): **8 passed, 0 failed, 0 skipped** in two consecutive runs. Without integration env: 8 skipped. Native Prisma engine remains blocked by Windows Application Control in this environment, so this evidence relies on the test-only WASM driver adapter; rerun on an unrestricted environment before M8 sign-off.
+Real PostgreSQL result (2026-12-17, `zkr_audit` after full migration chain, test-only WASM driver adapter): **8 passed, 0 failed, 0 skipped** in two consecutive runs. Without integration env: 8 skipped.
+
+### Native Prisma host check (2026-12-17)
+
+- Host: Node `v24.21.0`, npm `11.19.0`, Prisma CLI/Client `5.14.0`, Windows x64. Native query engine loading fails in normal client initialization with `PrismaClientInitializationError` and `Details: An Application Control policy has blocked this file` for `node_modules/.prisma/client/query_engine-windows.dll.node`. `query-engine-windows.exe` returns Permission denied; `schema-engine-windows.exe` works.
+- Code Integrity Operational log shows Event IDs `3033`/`3077`: the DLL `did not meet the Enterprise signing level requirements or violated code integrity policy (Policy ID:{0283ac0f-fff1-49ae-ada1-8a933130cad6})`. AppLocker policy is empty; registry shows `VerifiedAndReputablePolicyState=1`; no WSL, Docker, local PostgreSQL or Redis binaries exist.
+- Fresh disposable PostgreSQL 19 cluster (`zkr_native_verify`, loopback `127.0.0.1:55433`, SQL identity `postgres@127.0.0.1/32`) applied all 9 migrations with `prisma migrate deploy`; schema inspection showed 43 tables, 5 `NOT VALID` checks (`convalidated=false`) and the partial unique index.
+- Native-engine run of `npm run test:payments:db` (normal generated client, no WASM variables): **0 passed, 8 failed, 0 skipped** — DB-A–DB-H fail before database work with the blocked DLL error. This is **not** native database verification. The earlier WASM 8/8 result is test-only evidence. Native verification must be repeated on a Linux/CI/unrestricted Windows environment.
+- Real local Redis integration: **NOT RUN** — no redis-server/redis-cli/Docker/WSL/Memurai/Valkey service is available. M7 mocked Redis tests pass 10/10 and are not a substitute.
+
+Only the earlier WASM-adapter PostgreSQL run and the offline suites are verified in this environment; native Prisma engine execution and production build remain blocked by host policy.
 
 Email delivery note (F-06): outbox lease fencing prevents stale workers from marking rows sent/failed and DB-D/DB-H verify token fencing and concurrent claiming. Resend SDK 3.2.0 has no typed idempotency-key option. A crash after provider acceptance and before `markSent` can resend on retry; treat delivery as **at-least-once/best-effort**, not exactly-once. Recovery: confirm provider delivery status for the order/recipient before requeueing a stale/dead-letter confirmation email; never assume the first attempt failed just because local `markSent` is missing.
 
@@ -198,9 +209,10 @@ Optional `"id":"<outboxId>"` targets one message. The message returns to PENDING
 - `npm run lint`: PASS.
 - `npx prisma validate` with dummy localhost URLs: PASS.
 - `npx prisma generate`: PASS (default client regenerated).
-- `npm run test:m1` 11, `test:m2` 38, `test:recovery` 3, `test:m3` 12, `test:m4` 6, `test:m5` 10, `test:m6` 7, `test:m7` 10, `npm test` 62: all passed.
-- `npm run test:payments:db` with disposable PostgreSQL and test WASM adapter: 8 passed in two runs; without env: 8 skipped.
-- `npm run build` with explicit disposable DB and dummy Stripe test env: compiled, then FAILED at static export (`/about`, `/sitemap.xml`) because the Application Control policy blocked `query_engine-windows.dll.node`. Production build is NOT VERIFIED on this machine.
+- `npm run test:m1` 11, `test:m2` 38, `test:recovery` 3, `test:m3` 12, `test:m4` 6, `test:m5` 10, `test:m6` 7, `test:m7` 10, `npm test` 62, `test:stripe:offline` 5: all passed.
+- `npm run test:payments:db` with disposable PostgreSQL + test WASM adapter: 8 passed in two runs; without env: 8 skipped. Native-engine run on fresh `zkr_native_verify`: 0 passed, 8 failed, 0 skipped (blocked DLL).
+- `npm run build` with explicit disposable DB and dummy Stripe test env: `✓ Compiled successfully`, then FAILED at static export (`/about`, `/sitemap.xml`) because the Application Control policy blocked the Prisma DLL. Production build is NOT VERIFIED on this machine.
+- Real local Redis integration: NOT RUN (no local service). Stripe legacy HTTP test was rewritten as strict offline signed webhook tests (5 passed).
 
 ## M8 Stripe test-mode setup (BLOCKED until external credentials supplied)
 
@@ -232,7 +244,7 @@ Use the CLI-provided `whsec_...` in the local server environment, or configure a
 - [ ] Outbox failure/retry/dead-letter and recovery requeue tested with controlled provider failure.
 - [ ] Reconciliation endpoint confirms a missed verified paid session, releases authoritative expired session, applies verified pending refund, flags mismatches, skips concurrent run, respects limit.
 - [ ] Health/metrics reflect states; unauthorized requests return 401/503; rate limit returns 429 when exceeded.
-- [ ] Rewrite/run legacy `tests/stripe.webhook.test.ts` for strict verification or retire it with documented replacement; record exact real test results separately from mocks.
+- [x] Rewrite legacy `tests/stripe.webhook.test.ts` as offline strict signed webhook tests (5 passed); still run genuine Stripe test-mode verification and record its results separately.
 - [ ] No secrets/PII in logs or responses.
 
 ### Local webhook workflow without real Stripe calls
