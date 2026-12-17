@@ -1,524 +1,686 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { randomBytes } from 'node:crypto';
-import { PrismaClient } from '@prisma/client';
 import Stripe from 'stripe';
-import bcrypt from 'bcryptjs';
 
-import { connectWithRetry } from './db-connect';
+import {
+  processStripeWebhook,
+  type PaymentWebhookRepository,
+  type StripeWebhookEventShape,
+  type WebhookAttemptRecord,
+  type WebhookEventRecord,
+} from '../src/lib/payment-webhook';
+import type { StripeCheckoutSession } from '../src/lib/checkout-types';
+import type { StripePaymentIntentShape } from '../src/lib/payment-verification';
 
 /**
- * Offline Stripe webhook verification.
+ * Offline strict Stripe webhook verification.
  *
- * No Stripe API call is made. The test starts the built production server with
- * a random test-only STRIPE_WEBHOOK_SECRET and sends signed event payloads to
- * /api/webhooks/stripe over real HTTP. Signature verification, idempotency,
- * order transitions, stock release and refund transitions run against the
- * real database with temporary rows that are deleted afterwards.
+ * No Stripe API call and no database connection are made. Stripe's local
+ * webhook signing helper creates real signatures, and the adapter checks them
+ * with constructEvent. Session and PaymentIntent retrieval are mocked.
  *
- * It does NOT verify Stripe Checkout session creation, real payments, Stripe
- * retry delivery or Stripe test-mode behaviour; those need real test keys.
- *
- * Requires `npm run build` and `DATABASE_URL`. Skips otherwise.
+ * This replaces the legacy metadata-only lifecycle test. Current webhook
+ * processing requires authoritative Session/PaymentIntent retrieval, strict
+ * association, amount, currency, livemode and signature checks. Refund events
+ * now require verified local refund records and are covered by payment-m5 and
+ * payment-db tests; metadata-only refund transitions are intentionally not
+ * tested here.
  */
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const databaseUrl = process.env.DATABASE_URL;
-const hasBuild = existsSync(path.join(root, '.next', 'BUILD_ID'));
-// This legacy test asserts the pre-M3 metadata-only webhook behavior and needs
-// a disposable database, a production build, and real Stripe test-mode objects
-// that pass strict verification. It is opt-in and is not claimed as passed.
-const skip =
-  process.env.STRIPE_TEST_MODE_E2E !== '1'
-    ? 'M8 BLOCKED: legacy webhook HTTP test requires updated strict-verification fixtures and authorized Stripe test-mode credentials.'
-    : !databaseUrl
-      ? 'DATABASE_URL is not configured; Stripe webhook test skipped.'
-      : !hasBuild
-        ? 'No production build found; run `npm run build` first.'
-        : false;
+const NOW = new Date('2026-12-16T12:00:00.000Z');
+const WEBHOOK_SECRET = 'whsec_offline_strict_only';
+const ATTEMPT_ID = 'attempt_offline_1';
+const ORDER_ID = 'order_offline_1';
+const ORDER_NUMBER = 'ZKR-OFFLINE-1';
+const SESSION_ID = 'cs_test_offline_1';
+const PAYMENT_INTENT_ID = 'pi_test_offline_1';
+const AMOUNT_MINOR = 6500;
+const CURRENCY = 'USD';
 
-const port = Number(process.env.STRIPE_HTTP_PORT || 3127);
-const base = `http://127.0.0.1:${port}`;
-const run = `stripe-offline-${Date.now()}`;
-const webhookSecret = `whsec_offline_${randomBytes(16).toString('hex')}`;
-const stripe = new Stripe('sk_test_offline_only');
-const testEmail = `${run}@example.invalid`;
-const testSku = `stripe-test-${run}`;
-const testSlug = testSku.toLowerCase();
+const stripeSigner = new Stripe('sk_test_offline_only');
 
-function startServer(): ChildProcess {
-  const nextBin = path.join(root, 'node_modules', 'next', 'dist', 'bin', 'next');
-  return spawn(
-    process.execPath,
-    [nextBin, 'start', '-H', '127.0.0.1', '-p', String(port)],
-    {
-      cwd: root,
-      env: { ...process.env, STRIPE_WEBHOOK_SECRET: webhookSecret },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    }
-  );
+function validSession(
+  overrides: Partial<StripeCheckoutSession> = {}
+): StripeCheckoutSession {
+  const metadata = {
+    orderId: ORDER_NUMBER,
+    orderNumber: ORDER_NUMBER,
+    orderDbId: ORDER_ID,
+    attemptId: ATTEMPT_ID,
+  };
+  return {
+    id: SESSION_ID,
+    url: 'https://checkout.stripe.com/c/pay/cs_test_offline_1',
+    status: 'complete',
+    payment_status: 'paid',
+    expires_at: Math.floor(NOW.getTime() / 1000) + 3600,
+    amount_total: AMOUNT_MINOR,
+    currency: 'usd',
+    metadata,
+    client_reference_id: ORDER_NUMBER,
+    payment_intent: PAYMENT_INTENT_ID,
+    livemode: false,
+    ...overrides,
+  };
 }
 
-async function waitForServer(child: ChildProcess): Promise<void> {
-  let output = '';
-  child.stdout?.on('data', (chunk) => {
-    output += chunk.toString();
-  });
-  child.stderr?.on('data', (chunk) => {
-    output += chunk.toString();
-  });
+function validPi(
+  overrides: Partial<StripePaymentIntentShape> = {}
+): StripePaymentIntentShape {
+  return {
+    id: PAYMENT_INTENT_ID,
+    status: 'succeeded',
+    amount: AMOUNT_MINOR,
+    amount_received: AMOUNT_MINOR,
+    currency: 'usd',
+    livemode: false,
+    metadata: {
+      orderId: ORDER_NUMBER,
+      orderNumber: ORDER_NUMBER,
+      orderDbId: ORDER_ID,
+      attemptId: ATTEMPT_ID,
+    },
+    ...overrides,
+  };
+}
 
-  const deadline = Date.now() + 60_000;
-  while (Date.now() < deadline) {
-    if (child.exitCode !== null) {
-      throw new Error(`next start exited early: ${output.slice(-500)}`);
+function validAttempt(
+  overrides: Partial<WebhookAttemptRecord> = {}
+): WebhookAttemptRecord {
+  return {
+    id: ATTEMPT_ID,
+    orderId: ORDER_ID,
+    userId: 'user_offline_1',
+    status: 'OPEN',
+    stripeSessionId: SESSION_ID,
+    stripePaymentIntentId: null,
+    needsReview: false,
+    amountMinor: AMOUNT_MINOR,
+    currency: CURRENCY,
+    order: {
+      id: ORDER_ID,
+      orderNumber: ORDER_NUMBER,
+      userId: 'user_offline_1',
+      status: 'PENDING',
+      paymentStatus: 'PENDING',
+      currency: CURRENCY,
+      total: '65.00',
+      shippingAddress: { email: 'customer@example.invalid' },
+      paymentMethod: 'card',
+      items: [{ productId: 'product_offline_1', variantId: null, quantity: 2 }],
+      needsReview: false,
+      needsReviewReason: null,
+      amountRefundedMinor: 0,
+      userEmail: 'customer@example.invalid',
+    },
+    ...overrides,
+  };
+}
+
+class MemoryWebhookRepository implements PaymentWebhookRepository {
+  events = new Map<string, any>();
+  attempts = new Map<string, WebhookAttemptRecord>();
+  orders = new Map<
+    string,
+    {
+      status: string;
+      paymentStatus: string;
+      paymentId?: string | null;
+      needsReview?: boolean;
+      needsReviewReason?: string | null;
     }
-    try {
-      const res = await fetch(`${base}/login`);
-      if (res.status === 200) return;
-    } catch {
-      // Still starting.
-    }
-    await new Promise((resolve) => setTimeout(resolve, 500));
+  >();
+  transitions: any[] = [];
+  outbox: any[] = [];
+
+  constructor(attempt = validAttempt()) {
+    this.attempts.set(attempt.id, attempt);
+    this.orders.set(attempt.orderId, {
+      status: attempt.order.status,
+      paymentStatus: attempt.order.paymentStatus,
+      paymentId: null,
+      needsReview: false,
+      needsReviewReason: null,
+    });
   }
 
-  stopServer(child);
-  throw new Error(`next start did not become ready: ${output.slice(-500)}`);
+  private eventRecord(row: any): WebhookEventRecord {
+    return {
+      id: row.id,
+      provider: row.provider,
+      eventId: row.eventId,
+      type: row.type,
+      eventCreatedAt: row.eventCreatedAt,
+      status: row.status,
+      attempts: row.attempts,
+      nextAttemptAt: row.nextAttemptAt,
+      leaseExpiresAt: row.leaseExpiresAt,
+      lastError: row.lastError,
+      processedAt: row.processedAt,
+    };
+  }
+
+  async recordEvent(input: any) {
+    const existing = this.events.get(input.eventId);
+    if (existing) {
+      return { event: this.eventRecord(existing), created: false };
+    }
+    const row = {
+      id: `evt_row_${this.events.size + 1}`,
+      ...input,
+      status: 'RECEIVED',
+      attempts: 0,
+      nextAttemptAt: null,
+      leaseExpiresAt: null,
+      lastError: null,
+      processedAt: null,
+    };
+    this.events.set(input.eventId, row);
+    return { event: this.eventRecord(row), created: true };
+  }
+
+  async claimEvent(input: any) {
+    const row = this.events.get(input.eventId);
+    if (!row) return null;
+    if (!['RECEIVED', 'FAILED', 'PROCESSING'].includes(row.status)) {
+      return null;
+    }
+    if (row.status === 'PROCESSING' && row.leaseExpiresAt > input.now) {
+      return null;
+    }
+    if (row.nextAttemptAt && row.nextAttemptAt > input.now) return null;
+    row.status = 'PROCESSING';
+    row.attempts += 1;
+    row.leaseExpiresAt = new Date(input.now.getTime() + input.leaseMs);
+    return this.eventRecord(row);
+  }
+
+  private syncOrderState(attempt: WebhookAttemptRecord): WebhookAttemptRecord {
+    const state = this.orders.get(attempt.orderId);
+    if (!state) return attempt;
+    attempt.order = {
+      ...attempt.order,
+      status: state.status,
+      paymentStatus: state.paymentStatus,
+      needsReview: state.needsReview ?? false,
+      needsReviewReason: state.needsReviewReason ?? null,
+    };
+    return attempt;
+  }
+
+  async findAttemptBySessionId(sessionId: string) {
+    for (const attempt of this.attempts.values()) {
+      if (attempt.stripeSessionId === sessionId) {
+        return this.syncOrderState(attempt);
+      }
+    }
+    return null;
+  }
+
+  async findAttemptById(attemptId: string) {
+    const attempt = this.attempts.get(attemptId);
+    return attempt ? this.syncOrderState(attempt) : null;
+  }
+
+  async markEventProcessed(eventId: string, now: Date) {
+    const row = this.events.get(eventId);
+    row.status = 'PROCESSED';
+    row.processedAt = now;
+    row.leaseExpiresAt = null;
+    row.lastError = null;
+  }
+
+  async markEventIgnored(eventId: string, reason: string, now: Date) {
+    const row = this.events.get(eventId);
+    row.status = 'IGNORED';
+    row.processedAt = now;
+    row.leaseExpiresAt = null;
+    row.lastError = reason;
+  }
+
+  async markEventNeedsReview(input: any) {
+    const row = this.events.get(input.eventId);
+    row.status = 'NEEDS_REVIEW';
+    row.processedAt = input.now;
+    row.leaseExpiresAt = null;
+    row.lastError = input.reason;
+    if (input.attemptId) {
+      const attempt = this.attempts.get(input.attemptId);
+      if (attempt) {
+        attempt.needsReview = true;
+        attempt.needReviewReason = input.reason;
+      }
+    }
+    if (input.orderId) {
+      const order = this.orders.get(input.orderId);
+      if (order) {
+        order.needsReview = true;
+        order.needsReviewReason = input.reason;
+      }
+    }
+  }
+
+  async markEventRetry(input: any) {
+    const row = this.events.get(input.eventId);
+    row.leaseExpiresAt = null;
+    if (row.attempts >= input.maxAttempts) {
+      row.status = 'DEAD_LETTER';
+      row.lastError = input.error;
+      return 'DEAD_LETTER' as const;
+    }
+    row.status = 'FAILED';
+    row.lastError = input.error;
+    row.nextAttemptAt = new Date(input.now.getTime() + input.baseDelayMs);
+    return 'FAILED' as const;
+  }
+
+  async confirmPaid(input: any) {
+    const attempt = this.attempts.get(input.attemptId);
+    const order = this.orders.get(input.orderId);
+    if (!attempt || !order) return 'conflict';
+    if (attempt.status === 'PAID' && order.paymentStatus === 'PAID') {
+      this.events.get(input.eventId).status = 'PROCESSED';
+      return 'already_confirmed';
+    }
+    if (order.paymentStatus !== 'PENDING') return 'conflict';
+    attempt.status = 'PAID';
+    attempt.stripePaymentIntentId = input.paymentIntentId;
+    order.paymentStatus = 'PAID';
+    order.status = 'CONFIRMED';
+    order.paymentId = input.paymentIntentId;
+    this.transitions.push({ action: 'PAYMENT_CONFIRMED', orderId: input.orderId });
+    this.outbox.push({
+      id: `outbox_${this.outbox.length + 1}`,
+      orderId: input.orderId,
+      type: 'ORDER_CONFIRMED',
+      dedupeKey: `order-confirmed:${input.orderId}`,
+    });
+    this.events.get(input.eventId).status = 'PROCESSED';
+    this.events.get(input.eventId).processedAt = input.now;
+    return 'confirmed';
+  }
+
+  async releaseExpired(input: any) {
+    const attempt = [...this.attempts.values()].find(
+      (entry) => entry.order.orderNumber === input.orderNumber
+    );
+    if (!attempt) return 'not_found';
+    const order = this.orders.get(attempt.orderId)!;
+    if (order.paymentStatus !== 'PENDING') return 'already_paid';
+    if (order.status !== 'PENDING') return 'already_closed';
+    order.status = 'FAILED';
+    attempt.status = input.attemptStatus;
+    this.events.get(input.eventId).status = 'PROCESSED';
+    this.events.get(input.eventId).processedAt = input.now;
+    return 'released';
+  }
 }
 
-function stopServer(child: ChildProcess | null): void {
-  if (!child || child.exitCode !== null || !child.pid) return;
-  if (process.platform === 'win32') {
-    spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
-      stdio: 'ignore',
-    });
-  } else {
-    child.kill('SIGTERM');
+class MockStripeResponses {
+  session: StripeCheckoutSession;
+  paymentIntent: StripePaymentIntentShape;
+  retrieveSessionCalls = 0;
+  retrievePaymentIntentCalls = 0;
+
+  constructor(overrides: {
+    session?: Partial<StripeCheckoutSession>;
+    paymentIntent?: Partial<StripePaymentIntentShape>;
+  } = {}) {
+    this.session = validSession(overrides.session);
+    this.paymentIntent = validPi(overrides.paymentIntent);
+  }
+
+  async verifyWebhook(rawBody: string, signature: string) {
+    return stripeSigner.webhooks.constructEvent(
+      rawBody,
+      signature,
+      WEBHOOK_SECRET
+    ) as unknown as StripeWebhookEventShape;
+  }
+
+  async retrieveSession(sessionId: string) {
+    this.retrieveSessionCalls += 1;
+    assert.equal(sessionId, SESSION_ID);
+    return { ...this.session };
+  }
+
+  async retrievePaymentIntent(paymentIntentId: string) {
+    this.retrievePaymentIntentCalls += 1;
+    assert.equal(paymentIntentId, PAYMENT_INTENT_ID);
+    return { ...this.paymentIntent };
   }
 }
 
 let eventCounter = 0;
 
-function makeEvent(type: string, object: Record<string, unknown>) {
-  eventCounter += 1;
-  return {
-    id: `evt_offline_${eventCounter}`,
-    object: 'event',
-    api_version: '2024-04-10',
-    created: Math.floor(Date.now() / 1000),
-    type,
-    data: { object },
-  };
-}
-
-async function sendEvent(
+function makeEventBody(
   type: string,
   object: Record<string, unknown>,
-  options: { signature?: string | null } = {}
-): Promise<{ status: number; data: Record<string, unknown> }> {
-  const payload = JSON.stringify(makeEvent(type, object));
-  const signature =
-    options.signature === undefined
-      ? stripe.webhooks.generateTestHeaderString({ payload, secret: webhookSecret })
-      : options.signature;
-
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-  };
-  if (signature) headers['stripe-signature'] = signature;
-
-  const res = await fetch(`${base}/api/webhooks/stripe`, {
-    method: 'POST',
-    headers,
-    body: payload,
+  options: { id?: string; livemode?: boolean } = {}
+): string {
+  eventCounter += 1;
+  return JSON.stringify({
+    id: options.id ?? `evt_offline_${eventCounter}`,
+    object: 'event',
+    api_version: '2024-04-10',
+    created: Math.floor(NOW.getTime() / 1000),
+    type,
+    livemode: options.livemode ?? false,
+    data: { object },
   });
-  const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-  return { status: res.status, data };
 }
 
-test('offline Stripe webhook lifecycle', { skip }, async () => {
-  const prisma = new PrismaClient();
-  let server: ChildProcess | null = null;
-  let userId = '';
-  let productId = '';
-  const orderIds: string[] = [];
+function sign(payload: string, secret = WEBHOOK_SECRET): string {
+  return stripeSigner.webhooks.generateTestHeaderString({ payload, secret });
+}
 
-  const snapshot = async () => {
-    const [users, products, orders, orderItems, testUsers, testProducts] =
-      await Promise.all([
-        prisma.user.count(),
-        prisma.product.count(),
-        prisma.order.count(),
-        prisma.orderItem.count(),
-        prisma.user.count({ where: { email: testEmail } }),
-        prisma.product.count({ where: { sku: testSku } }),
-      ]);
-    return { users, products, orders, orderItems, testUsers, testProducts };
-  };
+async function deliver(
+  repo: MemoryWebhookRepository,
+  stripe: MockStripeResponses,
+  type: string,
+  object: Record<string, unknown>,
+  options: {
+    id?: string;
+    livemode?: boolean;
+    signatureOverride?: string | null;
+    signSecret?: string;
+  } = {}
+) {
+  const rawBody = makeEventBody(type, object, options);
+  const signature =
+    options.signatureOverride === undefined
+      ? sign(rawBody, options.signSecret)
+      : options.signatureOverride;
+  return processStripeWebhook(
+    {
+      repository: repo,
+      stripe,
+      expectedLivemode: false,
+      now: () => NOW,
+    },
+    { rawBody, signature }
+  );
+}
 
-  const stock = async () =>
-    (await prisma.product.findUnique({ where: { id: productId } }))!.stock;
+test('strict Stripe webhook rejects missing and invalid signatures before retrieval', async () => {
+  const repo = new MemoryWebhookRepository();
+  const stripe = new MockStripeResponses();
 
-  const reserveOrder = async (label: string, quantity: number, price: number) => {
-    const orderNumber = `${run}-${label}`;
+  const missing = await deliver(repo, stripe, 'checkout.session.completed', {
+    id: SESSION_ID,
+  }, { signatureOverride: null });
+  assert.equal(missing.statusCode, 400);
+  assert.equal(missing.body.status, 'missing_signature');
 
-    const order = await prisma.$transaction(async (tx) => {
-      const updated = await tx.product.updateMany({
-        where: { id: productId, stock: { gte: quantity } },
-        data: { stock: { decrement: quantity } },
-      });
-      assert.equal(updated.count, 1, 'stock reservation fixture');
+  const rawBody = makeEventBody('checkout.session.completed', { id: SESSION_ID });
+  const tampered = await processStripeWebhook(
+    { repository: repo, stripe, expectedLivemode: false, now: () => NOW },
+    { rawBody, signature: sign(rawBody + ' ') }
+  );
+  assert.equal(tampered.statusCode, 400);
+  assert.equal(tampered.body.status, 'invalid_signature');
 
-      return tx.order.create({
-        data: {
-          orderNumber,
-          userId,
-          paymentMethod: 'card',
-          subtotal: price * quantity,
-          tax: 0,
-          shipping: 0,
-          discount: 0,
-          total: price * quantity,
-          shippingAddress: {
-            fullName: 'Offline Test',
-            address: '1 Test Street',
-            city: 'Test City',
-            postalCode: '00000',
-          },
-          items: {
-            create: [
-              {
-                productId,
-                name: 'Offline Stripe Test Product',
-                sku: testSku,
-                quantity,
-                price,
-                total: price * quantity,
-              },
-            ],
-          },
+  const wrongSecret = await deliver(
+    repo,
+    stripe,
+    'checkout.session.completed',
+    { id: SESSION_ID },
+    { signSecret: 'whsec_wrong_secret' }
+  );
+  assert.equal(wrongSecret.statusCode, 400);
+  assert.equal(wrongSecret.body.status, 'invalid_signature');
+  assert.equal(stripe.retrieveSessionCalls, 0);
+  assert.equal(stripe.retrievePaymentIntentCalls, 0);
+  assert.equal(repo.orders.get(ORDER_ID)?.paymentStatus, 'PENDING');
+});
+
+test('strict Stripe webhook confirms one verified paid event and deduplicates delivery', async () => {
+  const repo = new MemoryWebhookRepository();
+  const stripe = new MockStripeResponses();
+
+  const payload = makeEventBody(
+    'checkout.session.completed',
+    { id: SESSION_ID },
+    { id: 'evt_paid_once' }
+  );
+  const first = await processStripeWebhook(
+    { repository: repo, stripe, expectedLivemode: false, now: () => NOW },
+    { rawBody: payload, signature: sign(payload) }
+  );
+  assert.equal(first.statusCode, 200);
+  assert.equal(first.body.status, 'confirmed');
+  assert.equal(repo.attempts.get(ATTEMPT_ID)?.status, 'PAID');
+  assert.equal(repo.orders.get(ORDER_ID)?.paymentStatus, 'PAID');
+  assert.equal(repo.orders.get(ORDER_ID)?.status, 'CONFIRMED');
+  assert.equal(repo.orders.get(ORDER_ID)?.paymentId, PAYMENT_INTENT_ID);
+  assert.equal(repo.transitions.length, 1);
+  assert.deepEqual(repo.outbox.map((row) => row.dedupeKey), [
+    `order-confirmed:${ORDER_ID}`,
+  ]);
+
+  const duplicate = await processStripeWebhook(
+    { repository: repo, stripe, expectedLivemode: false, now: () => NOW },
+    { rawBody: payload, signature: sign(payload) }
+  );
+  assert.equal(duplicate.statusCode, 200);
+  assert.equal(duplicate.body.status, 'processed');
+  assert.equal(repo.transitions.length, 1);
+  assert.equal(repo.outbox.length, 1);
+  assert.equal(stripe.retrieveSessionCalls, 1);
+  assert.equal(stripe.retrievePaymentIntentCalls, 1);
+
+  const newEvent = await deliver(repo, stripe, 'checkout.session.completed', {
+    id: SESSION_ID,
+  });
+  assert.equal(newEvent.statusCode, 200);
+  assert.equal(newEvent.body.status, 'ignored');
+  assert.equal(repo.transitions.length, 1);
+  assert.equal(repo.outbox.length, 1);
+});
+
+test('strict Stripe webhook rejects mode, association, amount, currency and payment-intent mismatches', async () => {
+  const cases: Array<{
+    name: string;
+    expected: string;
+    session?: Partial<StripeCheckoutSession>;
+    paymentIntent?: Partial<StripePaymentIntentShape>;
+    eventLivemode?: boolean;
+  }> = [
+    {
+      name: 'event livemode mismatch',
+      expected: 'EVENT_LIVEMODE_MISMATCH',
+      eventLivemode: true,
+    },
+    {
+      name: 'session livemode mismatch',
+      expected: 'SESSION_LIVEMODE_MISMATCH',
+      session: { livemode: true },
+    },
+    {
+      name: 'attempt metadata mismatch',
+      expected: 'SESSION_ATTEMPT_MISMATCH',
+      session: {
+        metadata: {
+          orderId: ORDER_NUMBER,
+          orderNumber: ORDER_NUMBER,
+          orderDbId: ORDER_ID,
+          attemptId: 'wrong_attempt',
         },
-      });
-    });
-
-    orderIds.push(order.id);
-    return order;
-  };
-
-  let before: Awaited<ReturnType<typeof snapshot>> | null = null;
-
-  try {
-    await connectWithRetry(prisma);
-    before = await snapshot();
-
-    const category = await prisma.category.findFirst({ select: { id: true } });
-    assert.ok(category, 'at least one category is required');
-
-    const testPassword = 'Offline!TestPass1';
-    const user = await prisma.user.create({
-      data: {
-        email: testEmail,
-        name: 'Offline Stripe Test',
-        emailVerified: new Date(),
-        password: await bcrypt.hash(testPassword, 10),
       },
-    });
-    userId = user.id;
-
-    const product = await prisma.product.create({
-      data: {
-        name: 'Offline Stripe Test Product',
-        slug: testSlug,
-        sku: testSku,
-        price: 19.99,
-        stock: 12,
-        categoryId: category!.id,
-      },
-    });
-    productId = product.id;
-
-    server = startServer();
-    await waitForServer(server);
-
-    // The success page is login-protected, and a logged-in viewer opening it
-    // with a query-string session id still does not see "Order confirmed".
-    const unauthSuccess = await fetch(
-      `${base}/checkout/success?session_id=cs_fake_offline`,
-      { redirect: 'manual' }
-    );
-    assert.ok([302, 307, 308].includes(unauthSuccess.status));
-    assert.ok(
-      (unauthSuccess.headers.get('location') || '').includes('/login')
-    );
-
-    if (!process.env.STRIPE_SECRET_KEY) {
-      const jar = new Map<string, string>();
-      const cookieHeader = () =>
-        [...jar.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
-      const absorb = (res: Response) => {
-        const setCookies = (
-          res.headers as Headers & { getSetCookie?: () => string[] }
-        ).getSetCookie?.() || [];
-        for (const raw of setCookies) {
-          const [pair] = raw.split(';');
-          const index = pair.indexOf('=');
-          if (index < 0) continue;
-          const name = pair.slice(0, index).trim();
-          const value = pair.slice(index + 1).trim();
-          if (!value) jar.delete(name);
-          else jar.set(name, value);
-        }
-      };
-
-      const csrfRes = await fetch(`${base}/api/auth/csrf`);
-      absorb(csrfRes);
-      const { csrfToken } = (await csrfRes.json()) as { csrfToken: string };
-      const loginRes = await fetch(`${base}/api/auth/callback/credentials`, {
-        method: 'POST',
-        redirect: 'manual',
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded',
-          cookie: cookieHeader(),
+    },
+    {
+      name: 'order DB ID mismatch',
+      expected: 'SESSION_ORDER_DB_ID_MISMATCH',
+      session: {
+        metadata: {
+          orderId: ORDER_NUMBER,
+          orderNumber: ORDER_NUMBER,
+          orderDbId: 'wrong_order',
+          attemptId: ATTEMPT_ID,
         },
-        body: new URLSearchParams({
-          csrfToken,
-          email: testEmail,
-          password: testPassword,
-          callbackUrl: `${base}/account`,
-          json: 'true',
-        }),
-      });
-      absorb(loginRes);
+      },
+    },
+    {
+      name: 'order reference mismatch',
+      expected: 'SESSION_ORDER_REFERENCE_MISMATCH',
+      session: { client_reference_id: 'ZKR-OTHER' },
+    },
+    {
+      name: 'amount mismatch',
+      expected: 'SESSION_AMOUNT_MISMATCH',
+      session: { amount_total: AMOUNT_MINOR - 100 },
+    },
+    {
+      name: 'currency mismatch',
+      expected: 'SESSION_CURRENCY_MISMATCH',
+      session: { currency: 'eur' },
+    },
+    {
+      name: 'session not paid',
+      expected: 'SESSION_NOT_PAID',
+      session: { status: 'open', payment_status: 'unpaid' },
+    },
+    {
+      name: 'payment intent not succeeded',
+      expected: 'PAYMENT_INTENT_NOT_SUCCEEDED',
+      paymentIntent: { status: 'processing' },
+    },
+    {
+      name: 'payment intent amount mismatch',
+      expected: 'PAYMENT_INTENT_AMOUNT_MISMATCH',
+      paymentIntent: { amount: AMOUNT_MINOR - 100 },
+    },
+    {
+      name: 'payment intent received amount mismatch',
+      expected: 'PAYMENT_INTENT_RECEIVED_AMOUNT_MISMATCH',
+      paymentIntent: { amount_received: AMOUNT_MINOR - 100 },
+    },
+    {
+      name: 'payment intent currency mismatch',
+      expected: 'PAYMENT_INTENT_CURRENCY_MISMATCH',
+      paymentIntent: { currency: 'eur' },
+    },
+    {
+      name: 'payment intent metadata mismatch',
+      expected: 'PAYMENT_INTENT_ATTEMPT_MISMATCH',
+      paymentIntent: {
+        metadata: {
+          orderId: ORDER_NUMBER,
+          orderNumber: ORDER_NUMBER,
+          orderDbId: ORDER_ID,
+          attemptId: 'wrong_attempt',
+        },
+      },
+    },
+  ];
 
-      const successPage = await fetch(
-        `${base}/checkout/success?session_id=cs_fake_offline`,
-        { redirect: 'manual', headers: { cookie: cookieHeader() } }
-      );
-      assert.equal(successPage.status, 200);
-      const html = await successPage.text();
-      assert.equal(html.includes('Order confirmed'), false);
-      assert.equal(html.includes('Payment processing'), true);
-    }
-
-    // Unauthenticated checkout request is rejected before any work happens.
-    const checkoutRes = await fetch(`${base}/api/checkout`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ items: [{ productId, quantity: 1 }] }),
+  for (const entry of cases) {
+    const repo = new MemoryWebhookRepository();
+    const stripe = new MockStripeResponses({
+      session: entry.session,
+      paymentIntent: entry.paymentIntent,
     });
-    assert.equal(checkoutRes.status, 401);
-
-    // Four temporary orders each reserve 2 units: 12 -> 4.
-    const paidOrder = await reserveOrder('paid', 2, 19.99);
-    const expiredOrder = await reserveOrder('expired', 2, 19.99);
-    const failedOrder = await reserveOrder('failed', 2, 19.99);
-    const unpaidOrder = await reserveOrder('unpaid', 2, 19.99);
-    assert.equal(await stock(), 4);
-
-    const getOrder = async (orderNumber: string) =>
-      prisma.order.findUniqueOrThrow({ where: { orderNumber } });
-
-    // Missing and invalid signatures are rejected without a state change.
-    const missingSig = await sendEvent(
+    const result = await deliver(
+      repo,
+      stripe,
       'checkout.session.completed',
-      { id: 'cs_x', metadata: { orderId: paidOrder.orderNumber }, payment_status: 'paid' },
-      { signature: null }
+      { id: SESSION_ID },
+      { livemode: entry.eventLivemode === true }
     );
-    assert.equal(missingSig.status, 400);
-    assert.equal(missingSig.data.error, 'Missing signature');
-
-    const badSig = await sendEvent(
-      'checkout.session.completed',
-      { id: 'cs_x', metadata: { orderId: paidOrder.orderNumber }, payment_status: 'paid' },
-      {
-        signature: stripe.webhooks.generateTestHeaderString({
-          payload: JSON.stringify({ tampered: true }),
-          secret: webhookSecret,
-        }),
-      }
+    assert.equal(result.statusCode, 200, entry.name);
+    assert.equal(result.body.status, 'needs_review', entry.name);
+    assert.equal(
+      result.body.reason,
+      `PAYMENT_VERIFICATION_${entry.expected}`,
+      entry.name
     );
-    assert.equal(badSig.status, 400);
-    assert.equal(badSig.data.error, 'Invalid signature');
-    assert.equal((await getOrder(paidOrder.orderNumber)).paymentStatus, 'PENDING');
-
-    // Completed event without payment_status=paid must not confirm the order.
-    const unpaidCompleted = await sendEvent('checkout.session.completed', {
-      id: 'cs_unpaid',
-      metadata: { orderId: paidOrder.orderNumber },
-      payment_status: 'unpaid',
-      payment_intent: 'pi_offline_paid',
-    });
-    assert.equal(unpaidCompleted.status, 200);
-    assert.equal((await getOrder(paidOrder.orderNumber)).paymentStatus, 'PENDING');
-    assert.equal((await getOrder(paidOrder.orderNumber)).status, 'PENDING');
-
-    // Paid event confirms the order and stores the payment intent id. Stock was
-    // already reserved at order creation, so it does not change here.
-    const paidEvent = await sendEvent('checkout.session.completed', {
-      id: 'cs_paid',
-      metadata: { orderId: paidOrder.orderNumber },
-      payment_status: 'paid',
-      payment_intent: 'pi_offline_paid',
-    });
-    assert.equal(paidEvent.status, 200);
-
-    const afterPaid = await getOrder(paidOrder.orderNumber);
-    assert.equal(afterPaid.paymentStatus, 'PAID');
-    assert.equal(afterPaid.status, 'CONFIRMED');
-    assert.equal(afterPaid.paymentId, 'pi_offline_paid');
-    assert.equal(await stock(), 4);
-
-    // Duplicate paid delivery is idempotent.
-    const duplicatePaid = await sendEvent('checkout.session.completed', {
-      id: 'cs_paid',
-      metadata: { orderId: paidOrder.orderNumber },
-      payment_status: 'paid',
-      payment_intent: 'pi_offline_paid',
-    });
-    assert.equal(duplicatePaid.status, 200);
-    const afterDuplicate = await getOrder(paidOrder.orderNumber);
-    assert.equal(afterDuplicate.paymentStatus, 'PAID');
-    assert.equal(afterDuplicate.status, 'CONFIRMED');
-    assert.equal(await stock(), 4);
-
-    // Paid event for an order that does not exist is a no-op, not a crash.
-    const unknownOrderPaid = await sendEvent('checkout.session.completed', {
-      id: 'cs_unknown',
-      metadata: { orderId: `${run}-missing` },
-      payment_status: 'paid',
-    });
-    assert.equal(unknownOrderPaid.status, 200);
-    assert.equal(unknownOrderPaid.data.received, true);
-
-    // A partial refund must not be recorded as a full refund.
-    const partialRefund = await sendEvent('charge.refunded', {
-      id: 'ch_offline',
-      payment_intent: 'pi_offline_paid',
-      amount: 3998,
-      amount_refunded: 1000,
-      refunded: false,
-    });
-    assert.equal(partialRefund.status, 200);
-    const afterPartial = await getOrder(paidOrder.orderNumber);
-    assert.equal(afterPartial.paymentStatus, 'PAID');
-    assert.equal(afterPartial.status, 'CONFIRMED');
-    assert.equal(await stock(), 4);
-
-    // A full refund marks the paid order REFUNDED. Stock is not restored
-    // (current documented policy), and duplicate refunds are idempotent.
-    const refunded = await sendEvent('charge.refunded', {
-      id: 'ch_offline',
-      payment_intent: 'pi_offline_paid',
-      amount: 3998,
-      amount_refunded: 3998,
-      refunded: true,
-    });
-    assert.equal(refunded.status, 200);
-    let afterRefund = await getOrder(paidOrder.orderNumber);
-    assert.equal(afterRefund.paymentStatus, 'REFUNDED');
-    assert.equal(afterRefund.status, 'REFUNDED');
-    assert.equal(await stock(), 4);
-
-    const duplicateRefund = await sendEvent('charge.refunded', {
-      id: 'ch_offline',
-      payment_intent: 'pi_offline_paid',
-      amount: 3998,
-      amount_refunded: 3998,
-      refunded: true,
-    });
-    assert.equal(duplicateRefund.status, 200);
-    afterRefund = await getOrder(paidOrder.orderNumber);
-    assert.equal(afterRefund.paymentStatus, 'REFUNDED');
-    assert.equal(await stock(), 4);
-
-    // Expired session releases the reservation once.
-    const expired = await sendEvent('checkout.session.expired', {
-      id: 'cs_expired',
-      metadata: { orderId: expiredOrder.orderNumber },
-    });
-    assert.equal(expired.status, 200);
-    let afterExpired = await getOrder(expiredOrder.orderNumber);
-    assert.equal(afterExpired.paymentStatus, 'PENDING');
-    assert.equal(afterExpired.status, 'FAILED');
-    assert.equal(await stock(), 6);
-
-    const duplicateExpired = await sendEvent('checkout.session.expired', {
-      id: 'cs_expired',
-      metadata: { orderId: expiredOrder.orderNumber },
-    });
-    assert.equal(duplicateExpired.status, 200);
-    afterExpired = await getOrder(expiredOrder.orderNumber);
-    assert.equal(afterExpired.status, 'FAILED');
-    assert.equal(await stock(), 6);
-
-    // An expiry event for an already paid/refunded order never releases stock.
-    const lateExpiry = await sendEvent('checkout.session.expired', {
-      id: 'cs_late',
-      metadata: { orderId: paidOrder.orderNumber },
-    });
-    assert.equal(lateExpiry.status, 200);
-    assert.equal((await getOrder(paidOrder.orderNumber)).status, 'REFUNDED');
-    assert.equal(await stock(), 6);
-
-    // Async payment failure releases the reservation once.
-    const asyncFailed = await sendEvent('checkout.session.async_payment_failed', {
-      id: 'cs_failed',
-      metadata: { orderId: failedOrder.orderNumber },
-    });
-    assert.equal(asyncFailed.status, 200);
-    const afterFailed = await getOrder(failedOrder.orderNumber);
-    assert.equal(afterFailed.paymentStatus, 'PENDING');
-    assert.equal(afterFailed.status, 'FAILED');
-    assert.equal(await stock(), 8);
-
-    const duplicateFailed = await sendEvent('checkout.session.async_payment_failed', {
-      id: 'cs_failed',
-      metadata: { orderId: failedOrder.orderNumber },
-    });
-    assert.equal(duplicateFailed.status, 200);
-    assert.equal(await stock(), 8);
-
-    // Unhandled payment_intent.payment_failed does not release stock; the
-    // reservation stays until expiry. Documented gap, not a hidden release.
-    const paymentIntentFailed = await sendEvent('payment_intent.payment_failed', {
-      id: 'pi_offline_unpaid',
-      metadata: { orderId: unpaidOrder.orderNumber },
-    });
-    assert.equal(paymentIntentFailed.status, 200);
-    assert.equal(paymentIntentFailed.data.received, true);
-    assert.equal((await getOrder(unpaidOrder.orderNumber)).status, 'PENDING');
-    assert.equal(await stock(), 8);
-
-    // Expiry of the remaining unpaid order releases its reservation.
-    const lastExpired = await sendEvent('checkout.session.expired', {
-      id: 'cs_unpaid_expired',
-      metadata: { orderId: unpaidOrder.orderNumber },
-    });
-    assert.equal(lastExpired.status, 200);
-    assert.equal((await getOrder(unpaidOrder.orderNumber)).status, 'FAILED');
-
-    // Final stock: 12 minus the 2 units of the refunded order, whose stock is
-    // not restored by the current refund policy.
-    assert.equal(await stock(), 10);
-  } finally {
-    stopServer(server);
-    if (orderIds.length > 0) {
-      await prisma.order.deleteMany({ where: { id: { in: orderIds } } });
-    }
-    if (productId) {
-      await prisma.product.deleteMany({ where: { id: productId } });
-    }
-    if (testEmail) {
-      await prisma.user.deleteMany({ where: { email: testEmail } });
-    }
-    const after = await snapshot();
-    await prisma.$disconnect();
-    if (before) {
-      assert.deepEqual(after, before, 'database state after cleanup');
-    }
+    assert.equal(repo.orders.get(ORDER_ID)?.paymentStatus, 'PENDING', entry.name);
+    assert.equal(repo.attempts.get(ATTEMPT_ID)?.status, 'OPEN', entry.name);
+    assert.equal(repo.attempts.get(ATTEMPT_ID)?.needsReview, true, entry.name);
+    assert.equal(repo.transitions.length, 0, entry.name);
+    assert.equal(repo.outbox.length, 0, entry.name);
   }
+});
+
+test('strict Stripe webhook applies release rules only to authoritative session states', async () => {
+  const expiredRepo = new MemoryWebhookRepository();
+  const expiredStripe = new MockStripeResponses({
+    session: { status: 'expired', payment_status: 'unpaid', payment_intent: null },
+  });
+  const expired = await deliver(
+    expiredRepo,
+    expiredStripe,
+    'checkout.session.expired',
+    { id: SESSION_ID }
+  );
+  assert.equal(expired.statusCode, 200);
+  assert.equal(expired.body.status, 'released');
+  assert.equal(expiredRepo.orders.get(ORDER_ID)?.status, 'FAILED');
+  assert.equal(expiredRepo.attempts.get(ATTEMPT_ID)?.status, 'EXPIRED');
+
+  const openRepo = new MemoryWebhookRepository();
+  const openStripe = new MockStripeResponses({
+    session: { status: 'open', payment_status: 'unpaid', payment_intent: null },
+  });
+  const open = await deliver(
+    openRepo,
+    openStripe,
+    'checkout.session.async_payment_failed',
+    { id: SESSION_ID }
+  );
+  assert.equal(open.body.status, 'needs_review');
+  assert.equal(open.body.reason, 'SESSION_NOT_AUTHORITATIVELY_RELEASABLE');
+  assert.equal(openRepo.orders.get(ORDER_ID)?.status, 'PENDING');
+
+  const completeRepo = new MemoryWebhookRepository();
+  const completeStripe = new MockStripeResponses({
+    session: { status: 'complete', payment_status: 'unpaid', payment_intent: null },
+  });
+  const complete = await deliver(
+    completeRepo,
+    completeStripe,
+    'checkout.session.async_payment_failed',
+    { id: SESSION_ID }
+  );
+  assert.equal(complete.body.status, 'released');
+  assert.equal(completeRepo.orders.get(ORDER_ID)?.status, 'FAILED');
+  assert.equal(completeRepo.attempts.get(ATTEMPT_ID)?.status, 'FAILED');
+
+  const paidRepo = new MemoryWebhookRepository();
+  const paidStripe = new MockStripeResponses();
+  const paid = await deliver(paidRepo, paidStripe, 'checkout.session.expired', {
+    id: SESSION_ID,
+  });
+  assert.equal(paid.body.status, 'needs_review');
+  assert.equal(paid.body.reason, 'PAID_SESSION_RELEASE_BLOCKED');
+  assert.equal(paidRepo.orders.get(ORDER_ID)?.status, 'PENDING');
+});
+
+test('strict Stripe webhook ignores unhandled and unconfigured refund events', async () => {
+  const repo = new MemoryWebhookRepository();
+  const stripe = new MockStripeResponses();
+
+  const unhandled = await deliver(repo, stripe, 'customer.created', {
+    id: 'cus_offline',
+  });
+  assert.equal(unhandled.statusCode, 200);
+  assert.equal(unhandled.body.status, 'ignored');
+  assert.equal(repo.orders.get(ORDER_ID)?.status, 'PENDING');
+
+  const paid = await deliver(repo, stripe, 'checkout.session.completed', {
+    id: SESSION_ID,
+  });
+  assert.equal(paid.body.status, 'confirmed');
+
+  const refund = await deliver(repo, stripe, 'charge.refunded', {
+    id: 'ch_offline',
+    payment_intent: PAYMENT_INTENT_ID,
+    amount: AMOUNT_MINOR,
+    amount_refunded: AMOUNT_MINOR,
+    refunded: true,
+  });
+  assert.equal(refund.statusCode, 200);
+  assert.equal(refund.body.status, 'ignored');
+  assert.equal(repo.orders.get(ORDER_ID)?.paymentStatus, 'PAID');
+  assert.equal(repo.orders.get(ORDER_ID)?.status, 'CONFIRMED');
 });
