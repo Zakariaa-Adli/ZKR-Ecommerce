@@ -27,7 +27,7 @@ Preserved as project history and not overwritten:
 | M5 | Refund records, partial/full logic, idempotency, verified refund events, audit/outbox | Completed; offline and real PostgreSQL tests pass; no real refunds issued |
 | M6 | Bounded reconciliation worker, database lease and secret-protected schedule endpoint | Completed; offline and real PostgreSQL lease tests pass |
 | M7 | Structured logs, metrics/health, dead-letter visibility, recovery controls, rate limiting | Completed; offline tests pass (Redis mocked) |
-| M8 | Real Stripe test-mode verification | **M8 BLOCKED**; offline audit and fixes completed locally; Stripe Test Mode credentials, disposable PostgreSQL/Redis/email infrastructure and webhook forwarding not provided |
+| M8 | Real Stripe test-mode verification | **M8 BLOCKED**; audit fixes pushed as `1b10973` and Linux CI run `50034303403` passed (DB-A–DB-H 8/8, 9 migrations and legacy rehearsal, build 48/48 pages, Redis 5/5, offline 165 passed, 0 skipped); Stripe Test Mode credentials, disposable infrastructure and webhook forwarding not provided; M8 not started |
 
 ## Batch dependencies
 
@@ -102,20 +102,20 @@ Preserved as project history and not overwritten:
 
 ## Current limitations and unresolved risks
 
-- **M8 real Stripe test-mode verification has not been performed** because authorized test credentials, webhook forwarding and a completed production build are unavailable.
-- Real PostgreSQL verification and full migration rehearsal were completed on 2026-12-17 with disposable PostgreSQL 19 (8/8 DB tests pass; legacy rehearsal pass). Native Prisma engines were blocked by Windows Application Control, so the DB suite used a test-only WASM driver adapter; production runtime code is unchanged.
-- Production build compiled but static export failed because the Application Control policy blocked the Prisma engine DLL (`/about`, `/sitemap.xml`). Build is NOT VERIFIED on this machine.
+- **M8 real Stripe Test Mode verification has not been performed and M8 has not started** because authorized Test Mode credentials and disposable infrastructure are not configured. Linux CI run `50034303403` on `1b10973` verified native Prisma + PostgreSQL DB-A–DB-H 8/8 (including updated DB-G review transition assertions), 9 migrations and legacy rehearsal, production build 48/48 pages, real Redis 5/5 and all offline suites/TypeScript/lint/Prisma with zero skipped tests.
+- Windows host Application Control still blocks the native Prisma engine DLL and build static export; Linux CI is the authoritative native/build/Redis evidence. Earlier Windows WASM-adapter PostgreSQL 8/8 remains test-only historical evidence.
 - Production migrations are intentionally not applied; all additive migrations (`20261215000000` through `20261216050000`) remain applied only to disposable test databases. `prisma migrate deploy` is the only supported apply command because Prisma does not model CHECK constraints or the M6 partial unique index. The deferred duplicate `orders.paymentId` unique index remains pending a clean precheck.
-- Redis shared rate limiting is verified by unit tests with a mocked Redis client; no live Redis server integration test was run.
-- `tests/stripe.webhook.test.ts` is a legacy DB/build HTTP test that asserts pre-M3 behavior; it is explicitly opt-in via `STRIPE_TEST_MODE_E2E=1` and must be rewritten/verified under M8 before claiming pass.
+- Email delivery through Resend remains at-least-once/best-effort; Resend SDK 3.2.0 has no typed idempotency-key option.
+- Real Stripe Test Mode E2E (scenarios A–F) has not been performed. `tests/stripe.webhook.test.ts` is now the offline strict signed suite (`test:stripe:offline`, 5 passed) with mocked Stripe responses; it is not a substitute for Test Mode E2E.
 - No browser end-to-end test was run; admin refund UI exposure and refund restock UX remain follow-ups.
+- M8 preflight requirements and safeguards are in `TESTING_AND_OPERATIONS.md`; configure secrets locally in untracked files or through approved GitHub Secrets, never in chat or committed `.env` files.
 
 ## Next actions
 
-1. Run on an environment where the Prisma engine is permitted so `npm run build` succeeds.
-2. Provide authorized Stripe test-mode credentials, test webhook secret and forwarding; apply migrations to a fresh disposable database on that environment and run `npm run test:payments:db` without the WASM test workaround.
-3. Follow M8 checklist in `TESTING_AND_OPERATIONS.md`; update/rewrite legacy HTTP test and record verified results; test with real Redis if available.
-4. Only after approval and backup, plan production migration deployment and scheduler configuration.
+1. Keep baseline `1b10973` and passing Linux CI run `50034303403` as the verified code gate.
+2. Configure authorized Stripe Test Mode credentials and disposable PostgreSQL/Redis/email infrastructure outside chat and Git, following the M8 preflight checklist in `TESTING_AND_OPERATIONS.md`; verify the safeguards before any external request.
+3. Execute M8 scenarios A–F against the Linux app build with Stripe CLI or a Test Mode webhook endpoint; record exact event IDs/types, database transitions, stock, outbox/email, refunds, concurrency and recovery evidence.
+4. Only after verified M8 evidence, record the final M8 verdict. Production migration/deployment remains unauthorized and was not performed.
 
 ## Audit remediation progress
 
@@ -124,4 +124,5 @@ Preserved as project history and not overwritten:
 - Batch C complete in code: F-05/F-06/F-12 addressed with authoritative webhook release rules, outbox lease-token fencing and bounded requeue, reconciliation lease heartbeat/fencing, and honest at-least-once email delivery documentation.
 - Batch D complete in code: F-09 (shared Redis rate limits, production fail-closed), F-11 (explicit Stripe mode) and F-15 (bounded request bodies/content-type, 413/415) addressed (`8d240b6`); F-14 email provider error redaction was added with structured logging (`8e942a6`) and hardened in Batch F (`f9cb500`).
 - Batch E complete in code: F-10 addressed with additive `NOT VALID` CHECK constraints migration `20261216050000_payment_invariants`, DB-F integration tests, and documented precheck SQL/runbook (`85c6ecf`).
-- Final verification / Batch F (`f9cb5001e2447f405a07a37dc7ace86568bdec68`): F-08 dead-letter requeue bounded with transactional `FOR UPDATE SKIP LOCKED` selection; F-14 email failure descriptions/recipient redaction hardened; DB-G webhook release and DB-H concurrent requeue/outbox tests added; lazy default Prisma client loading added in payment repositories. Real PostgreSQL 19 disposable verification: migration chain + legacy rehearsal PASS, DB-A–DB-H 8/8 PASS in two runs. Offline: M1 11, M2 38, recovery 3, M3 12, M4 6, M5 10, M6 7, M7 10, `npm test` 62, tsc/lint/prisma validate/generate PASS. Production build blocked at static export by Application Control engine policy. F-01–F-15 are PASS in code/tests with limitations recorded in `CURRENT_STATE.md`. M8 verdict: **NOT READY FOR M8** (build environment + external Stripe test credentials/webhook forwarding).
+- Final verification / Batch F (`f9cb5001e2447f405a07a37dc7ace86568bdec68`): F-08 dead-letter requeue bounded with transactional `FOR UPDATE SKIP LOCKED` selection; F-14 email failure descriptions/recipient redaction hardened; DB-G webhook release and DB-H concurrent requeue/outbox tests added; lazy default Prisma client loading added in payment repositories. Real PostgreSQL 19 disposable verification: migration chain + legacy rehearsal PASS, DB-A–DB-H 8/8 PASS in two runs. Offline: M1 11, M2 38, recovery 3, M3 12, M4 6, M5 10, M6 7, M7 10, `npm test` 62, tsc/lint/prisma validate/generate PASS. Production build blocked at static export by Application Control engine policy. F-01–F-15 are PASS in code/tests with limitations recorded in `CURRENT_STATE.md`. Historical M8 verdict at that time: **NOT READY FOR M8** (build environment + external Stripe test credentials/webhook forwarding).
+- M8 audit fixes (`1b10973`) verified in Linux CI run `50034303403`: native Prisma + PostgreSQL DB-A–DB-H 8/8 including updated DB-G assertions, 9 migrations and legacy rehearsal PASS, build 48/48 pages, real Redis 5/5, offline 165 passed, TypeScript/lint/Prisma PASS, zero skipped. Current M8 status remains **BLOCKED** pending authorized Test Mode infrastructure; M8 has not started.

@@ -480,7 +480,7 @@ Establish a supported Linux verification environment, run native Prisma + Postgr
 ### Git / readiness
 
 - Initial verified HEAD: `7a6ca1ce1087445b8d3af251d5f128c80320ac09`. Linux CI commits: `d7f4cc6`, `db59f28`; docs commit follows on top. All pushed to `origin/master` on 2026-12-17; no force-push, amend, reset or history rewrite. Protected `public/logo.png` (user worktree deletion) and `public/ZKR-Monochrome White.jpg` untouched and uncommitted.
-- M8 verdict: **READY FOR M8** — ready to begin M8, **not production-ready**. Remaining external requirement to execute M8: authorized Stripe test-mode keys, test webhook secret/forwarding, and disposable test email configuration as documented in `TESTING_AND_OPERATIONS.md`. Production migration/deploy not authorized or performed.
+- Historical M8 verdict at that time: **READY FOR M8** — ready to begin M8, **not production-ready**. Remaining external requirement to execute M8: authorized Stripe test-mode keys, test webhook secret/forwarding, and disposable test email configuration as documented in `TESTING_AND_OPERATIONS.md`. Production migration/deploy not authorized or performed. This readiness verdict was superseded by the later M8 audit entries below: current status is **M8 BLOCKED** pending authorized Test Mode infrastructure, and M8 has not started.
 
 ## 2026-12-17 — M8 real Stripe Test Mode validation attempt (BLOCKED) and audit hardening
 
@@ -502,11 +502,36 @@ Establish a supported Linux verification environment, run native Prisma + Postgr
 - Offline suites with explicit dummy test-mode env (no external calls): `test:m1` 11, `test:m2` 39, `test:recovery` 3, `test:m3` 12, `test:m4` 6, `test:m5` 10, `test:m6` 7, `test:m7` 10, `npm test` 62, `test:stripe:offline` 5 = **165 passed, 0 failed, 0 skipped**.
 - `npx tsc --noEmit`: PASS; `npm run lint`: PASS; `npx prisma validate` with dummy localhost URLs: PASS; `npx prisma generate` with dummy localhost URLs: PASS.
 - `npm run test:payments:db`: 0 passed, 8 skipped (`PAYMENT_DB_INTEGRATION_URL` unset; not PostgreSQL verification). `npm run test:redis:integration`: 0 passed, 5 skipped (`REDIS_INTEGRATION_URL` unset; not Redis verification).
-- `npm run build` with dummy disposable localhost DB and dummy test Stripe/email values: compiled then **exit 1** at static export for `/about` and `/sitemap.xml` due blocked `query_engine-windows.dll.node`; environment blocker, not a code compile error. Linux build/native DB/Redis for this local commit are pending push authorization and CI run.
-- Prior Linux CI run `50028222967` (success on `5ad79f6` lineage) remains the native Prisma/PostgreSQL/build/real Redis evidence for M1–M7; it does not cover these new local commits.
+- `npm run build` with dummy disposable localhost DB and dummy test Stripe/email values: compiled then **exit 1** at static export for `/about` and `/sitemap.xml` due blocked `query_engine-windows.dll.node`; environment blocker, not a code compile error. Linux build/native DB/Redis for commit `1b10973` were verified after push in Linux CI run `50034303403` (see next entry).
+- Prior Linux CI run `50028222967` (success on `5ad79f6`/`db59f28` lineage) was native Prisma/PostgreSQL/build/real Redis evidence for M1–M7; Linux CI run `50034303403` covers commit `1b10973` (see next entry).
 
 ### Git and remaining blockers
 
-- Baseline `5ad79f66f37758eb4d5ba4cbc5f3457672190204`; local modified files: `src/lib/checkout-service.ts`, `src/lib/payment-webhook-repository.ts`, `tests/checkout-m2.test.ts`, `tests/payment-db.integration.test.ts`, and the four docs. No push performed; local commit prepared after verification. Protected `public/logo.png` (inherited deletion) and `public/ZKR-Monochrome White.jpg` (inherited untracked) untouched and unstaged. No force-push/amend/reset/history rewrite.
+- Baseline `5ad79f66f37758eb4d5ba4cbc5f3457672190204`; modified files: `src/lib/checkout-service.ts`, `src/lib/payment-webhook-repository.ts`, `tests/checkout-m2.test.ts`, `tests/payment-db.integration.test.ts`, and the docs. Pushed as commit `1b10973f75496701f30d88abc66d56356bdaadf6`; `origin/master` matches it; Linux CI run `50034303403` passed on that SHA (see next entry). Protected `public/logo.png` (inherited deletion) and `public/ZKR-Monochrome White.jpg` (inherited untracked) untouched and unstaged. No force-push/amend/reset/history rewrite.
 - Missing to execute M8: authorized Stripe test-mode `sk_test_...`, `pk_test_...`, test `STRIPE_WEBHOOK_SECRET`, `STRIPE_EXPECTED_MODE=test`, disposable PostgreSQL and Redis URLs, Stripe CLI/webhook forwarding, app auth and operational secrets, and explicit test email sink. Never request or print secrets in chat. Production migration/deploy remains unauthorized.
 - Final M8 verdict: **M8 BLOCKED**; not production-ready.
+
+## 2026-12-17 — M8 audit fixes pushed and Linux CI verified (M8 still BLOCKED)
+
+### Git delivery
+
+- Initial verified state: `master` = `origin/master` = `5ad79f66f37758eb4d5ba4cbc5f3457672190204`; local commit `1b10973f75496701f30d88abc66d56356bdaadf6` was a direct child of `5ad79f6` with exactly 10 intended files.
+- Fast-forward push `5ad79f6..1b10973 master -> master`. Remote `master` equals `1b10973`; no additional commit, force-push, amend, reset, clean or history rewrite.
+- Protected `public/logo.png` (inherited deletion) and `public/ZKR-Monochrome White.jpg` (inherited untracked) remained untouched and unstaged; neither appears in the commit diff.
+
+### Linux CI run
+
+- Run: https://github.com/Zakariaa-Adli/ZKR-Ecommerce/actions/runs/50034303403 — **completed / success** on exact commit `1b10973f75496701f30d88abc66d56356bdaadf6` (`push` event, 2026-12-17T10:43:12Z to 10:45:32Z). All workflow steps succeeded.
+- Prisma validate/generate PASS; native Linux Prisma engine loaded.
+- Disposable PostgreSQL 16: all 9 migrations applied via `prisma migrate deploy`; status reported 9 migrations found and schema up to date. Legacy rehearsal on `zkr_ci_legacy` PASS (5 NOT VALID constraints, cleanup, validation, enforced writes).
+- `npm run test:payments:db`: **8 passed, 0 failed, 0 skipped** (DB-A–DB-H). DB-G passed with the new unchanged-state `PAYMENT_VERIFICATION_REVIEW` OrderTransition assertions (reason `SESSION_NOT_AUTHORITATIVELY_RELEASABLE`, unchanged PENDING states, event ID metadata, count 2).
+- `npm run build`: exit 0; compiled successfully; 48/48 static pages generated.
+- `npm run test:redis:integration`: **5 passed, 0 failed, 0 skipped** on real Redis.
+- Offline suites: M1 11, M2 39, recovery 3, M3 12, M4 6, M5 10, M6 7, M7 10, `npm test` 62, `test:stripe:offline` 5 = 165 passed, 0 failed, 0 skipped; `npx tsc --noEmit` PASS; `npm run lint` PASS.
+- No integration tests were silently skipped; every suite reported 0 skipped.
+
+### Documentation and M8 status
+
+- Corrected stale statements and added the M8 preflight checklist in `CURRENT_STATE.md`, `TESTING_AND_OPERATIONS.md`, `IMPLEMENTATION_LOG.md`, `CHANGELOG.md` and `PROJECT_MASTER_PLAN.md`. No historical migration file or architecture decision was altered.
+- M8 remains **BLOCKED**: authorized Stripe Test Mode credentials and disposable external-test infrastructure are not configured. **M8 has not started**; no Stripe API request, payment, refund, email or production operation was performed.
+- Remaining external requirements: `sk_test_...`, `pk_test_...`, test `STRIPE_WEBHOOK_SECRET`, `STRIPE_EXPECTED_MODE=test`, Stripe CLI or Test Mode endpoint for the 8 required event types, isolated PostgreSQL/Redis, Linux runtime with native Prisma, app auth/operational secrets and a safe test email sink. Configure secrets locally in untracked files or through approved GitHub Secrets; never paste secrets into chat or commit `.env` files.

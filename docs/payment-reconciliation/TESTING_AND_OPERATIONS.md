@@ -216,7 +216,7 @@ Optional `"id":"<outboxId>"` targets one message. The message returns to PENDING
 
 - Workflow: `.github/workflows/payment-verification.yml` (`Payment Verification`); triggers `push` to `master`, `pull_request` and `workflow_dispatch`; minimal `permissions: contents: read`; no secrets; no deployment job; concurrency cancels superseded runs on the same ref.
 - Job on `ubuntu-latest` (actual image `ubuntu-26.04`): Node 20 LTS via `actions/setup-node@v4`; `npm ci`; PostgreSQL 16 and Redis 7 service containers with health checks; guards for disposable targets and absent WASM variables; Prisma validate/generate; `prisma migrate deploy` + `migrate status`; native `test:payments:db`; legacy rehearsal on `zkr_ci_legacy`; production build with disposable DB and dummy Stripe/email values; all offline suites, `tsc --noEmit`, `lint`; real Redis `test:redis:integration`.
-- Actual run: https://github.com/Zakariaa-Adli/ZKR-Ecommerce/actions/runs/50028222967 — **completed / success** on commit `db59f28`. To run manually: `gh workflow run payment-verification.yml` (or Actions UI). Local `npm run test:redis:integration` without `REDIS_INTEGRATION_URL` skips 5 tests by design and is not real Redis evidence.
+- Actual run: https://github.com/Zakariaa-Adli/ZKR-Ecommerce/actions/runs/50028222967 — **completed / success** on commit `db59f28`. M8 audit-fix run: https://github.com/Zakariaa-Adli/ZKR-Ecommerce/actions/runs/50034303403 — **completed / success** on commit `1b10973f75496701f30d88abc66d56356bdaadf6` (see section below). To run manually: `gh workflow run payment-verification.yml` (or Actions UI). Local `npm run test:redis:integration` without `REDIS_INTEGRATION_URL` skips 5 tests by design and is not real Redis evidence.
 - Runner note: GitHub reports a non-blocking Node 20 deprecation warning because `actions/checkout@v4` and `actions/setup-node@v4` run on Node 24 action runtime; application commands run on installed Node `20.20.2`.
 
 ## Final validation summary (2026-12-17, Linux CI authoritative)
@@ -231,27 +231,71 @@ Optional `"id":"<outboxId>"` targets one message. The message returns to PENDING
 - Distinction: Linux native PostgreSQL = 8/8 (authoritative); Windows embedded PostgreSQL 19 WASM test adapter = 8/8 (test-only historical); M7 mocked Redis = 10/10; real Redis = 5/5 Linux CI; Stripe offline signed tests = 5/5; local Redis run without env = 5 skipped (guard).
 - Windows status remains historical: native Prisma run 0 pass / 8 fail / 0 skip (blocked DLL); build static export failed on blocked DLL. Windows policy unchanged; Linux CI supersedes for native/build/Redis evidence.
 
-## M8 Stripe test-mode setup and execution status (BLOCKED — external credentials not supplied)
+## M8 audit-fix verification (2026-12-17, Linux CI authoritative)
 
-M8 execution status (2026-12-17): **BLOCKED**. Baseline preflight found all required Stripe, Redis, operational and email variables unset and no repository secrets; `.env.local` contained only remote Neon database URLs plus app/auth URL values and was not used. Stripe CLI, WSL, Docker and local PostgreSQL/Redis were unavailable; Windows native Prisma is blocked by host policy. No external Stripe call was made and no live key was found. Scenarios A–F were **not executed**. Full offline audit found and fixed two defects: early checkout mode fail-closed before any Stripe request, and the required `PAYMENT_VERIFICATION_REVIEW` OrderTransition on webhook review; M2 regression test added (39 tests total), DB-G assertion added (pending Linux native run). Local results: offline suites 165 passed / 0 failed / 0 skipped; tsc/lint/prisma validate/generate pass; `test:payments:db` 8 skipped and `test:redis:integration` 5 skipped without disposable URLs; local build compiled then failed static export on the blocked Prisma DLL. Push/Linux CI for the local commit is pending authorization.
+- Commit `1b10973f75496701f30d88abc66d56356bdaadf6` was pushed to `origin/master` (fast-forward from `5ad79f6`). GitHub Actions `Payment Verification` run https://github.com/Zakariaa-Adli/ZKR-Ecommerce/actions/runs/50034303403 — **completed / success** on that exact SHA.
+- Prisma validate/generate PASS; native Linux Prisma engine loaded. All 9 migrations applied to disposable PostgreSQL 16; `prisma migrate status` reported 9 migrations found and schema up to date; legacy rehearsal on `zkr_ci_legacy` PASS.
+- `npm run test:payments:db`: **8 passed, 0 failed, 0 skipped** (DB-A–DB-H). DB-G passed with the new unchanged-state `PAYMENT_VERIFICATION_REVIEW` OrderTransition assertions.
+- `npm run build`: exit 0; compiled successfully; 48/48 static pages generated.
+- `npm run test:redis:integration`: **5 passed, 0 failed, 0 skipped** on real Redis 7.
+- Offline/static: M1 11, M2 39, recovery 3, M3 12, M4 6, M5 10, M6 7, M7 10, `npm test` 62, `test:stripe:offline` 5 = 165 passed, 0 failed, 0 skipped; `npx tsc --noEmit` PASS; `npm run lint` PASS.
+- No integration tests were skipped.
 
-M8 readiness gate: **BLOCKED** — configuration and disposable infrastructure are missing; not production-ready. Linux CI verification passed on prior commits as recorded above. Do not use live keys. Do not paste credentials into chat/logs. Required:
+## M8 Stripe Test Mode preflight checklist and status (BLOCKED — external infrastructure not configured)
 
-1. Authorized Stripe **test-mode** account/keys: `STRIPE_SECRET_KEY=sk_test_...`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_...` (existing checkout config), `STRIPE_EXPECTED_MODE=test`, and test webhook signing secret `STRIPE_WEBHOOK_SECRET=whsec_...`.
-2. A disposable approved PostgreSQL database with `DATABASE_URL` and `DIRECT_URL`; verify target host/name before migrating. Run migrations on it only.
-3. A running app configured with `NEXTAUTH_SECRET`, `NEXTAUTH_URL`/`NEXT_PUBLIC_APP_URL`, and (optional) test Resend key. Ensure build/start works against the disposable DB.
-4. Stripe CLI or equivalent webhook forwarding:
+M8 execution status (2026-12-17): **BLOCKED**. M8 has **not started**. No Stripe API request was made, no payment or refund was executed and no email was sent. Baseline preflight found all required Stripe, Redis, operational and email variables unset and no repository secrets; `.env.local` contained only remote Neon database URLs plus app/auth URL values and was not used. Stripe CLI, WSL, Docker and local PostgreSQL/Redis were unavailable; Windows native Prisma is blocked by host policy. Full offline audit found and fixed two defects: early checkout mode fail-closed before any Stripe request (M2 regression, 39 tests), and the required `PAYMENT_VERIFICATION_REVIEW` OrderTransition on webhook review (DB-G assertions). Both fixes were verified in Linux CI run `50034303403` on `1b10973` with zero skipped tests. Scenarios A–F were **not executed** because authorized Test Mode credentials and disposable infrastructure are not configured.
+
+M8 readiness gate: **BLOCKED** — configuration and disposable infrastructure are missing; not production-ready. Linux CI on `1b10973` passed as recorded above. Do not use live keys. Do not paste credentials into chat or logs. Configure secrets locally in untracked files or through approved GitHub Secrets only.
+
+### M8 preflight checklist (complete before any external request)
+
+**Stripe**
+
+- [ ] Authorized Stripe account with **Test Mode enabled**.
+- [ ] `STRIPE_SECRET_KEY=sk_test_...` (Test Mode secret key).
+- [ ] `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_...` (Test Mode publishable key).
+- [ ] Test Mode webhook signing secret `STRIPE_WEBHOOK_SECRET=whsec_...`.
+- [ ] `STRIPE_EXPECTED_MODE=test`.
+- [ ] Stripe CLI or an explicitly configured Test Mode webhook endpoint forwarding to `http://127.0.0.1:3000/api/webhooks/stripe` (or the chosen local app URL).
+
+**Required webhook event types (already required by the architecture and code)**
+
+- Payment confirmation: `checkout.session.completed`, `checkout.session.async_payment_succeeded`.
+- Unpaid release: `checkout.session.expired`, `checkout.session.async_payment_failed`.
+- Verified refunds: `refund.created`, `refund.updated`, `refund.failed`, `charge.refunded`.
+
+Stripe CLI or Test Mode endpoint command:
 
 ```bash
 stripe listen --forward-to http://127.0.0.1:3000/api/webhooks/stripe \
   --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.expired,checkout.session.async_payment_failed,refund.created,refund.updated,refund.failed,charge.refunded
 ```
 
-Use the CLI-provided `whsec_...` in the local server environment, or configure a test-mode webhook endpoint URL with the same events.
-5. Set operational secrets (`RECONCILIATION_SECRET`, `OPERATIONS_SECRET`) for local endpoint checks, and set `REDIS_URL` for shared rate limits where available. Without Redis in production, operational endpoints fail closed with 503.
+Use the CLI-provided `whsec_...` in the local server environment, or configure a Test Mode webhook endpoint URL with the same events.
 
-### End-to-end M8 checklist
+**Disposable infrastructure**
 
+- [ ] Isolated PostgreSQL database with `DATABASE_URL` and `DIRECT_URL`; verify host/name before applying migrations with `prisma migrate deploy`.
+- [ ] Isolated Redis instance with `REDIS_URL` for shared rate limits.
+- [ ] Linux runtime with native Prisma (Windows host native Prisma remains blocked by host policy).
+- [ ] Local application URL and authentication secrets: `NEXTAUTH_SECRET`, `NEXTAUTH_URL`, `NEXT_PUBLIC_APP_URL`.
+- [ ] Operational secrets for endpoint checks: `RECONCILIATION_SECRET`, `OPERATIONS_SECRET`.
+- [ ] Safe test email sink: `EMAIL_FROM` and optional test `RESEND_API_KEY` directed only to a controlled test destination; never real customer recipients.
+
+**Verification safeguards**
+
+- [ ] Verify `STRIPE_SECRET_KEY` starts with `sk_test_`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` starts with `pk_test_`, and `STRIPE_EXPECTED_MODE=test` before any external request. The app fails closed on missing or contradictory mode configuration.
+- [ ] Verify the actual database host and database name are disposable, and set `PAYMENT_DB_INTEGRATION_CONFIRM_DISPOSABLE=1` for the integration suite.
+- [ ] Verify the Redis endpoint is disposable and not shared with production.
+- [ ] Verify no production or Neon connection is used; never reuse `.env.local` from this host.
+- [ ] Never print, log, screenshot or commit secret values, connection strings or raw payment payloads.
+- [ ] Never commit `.env` or `.env.local` files; configure them locally as untracked files or through approved GitHub Secrets. Never paste secrets into ChatGPT or any chat.
+- [ ] Stop immediately on ambiguous or mixed configuration (missing value, live-prefixed key, unknown host, or shared infrastructure).
+- [ ] Do not invent credentials or treat dummy values/offline mock suites as evidence of Stripe Test Mode connectivity.
+
+### End-to-end M8 checklist (not started)
+
+- [ ] Complete the M8 preflight checklist above; verify safeguards and confirm M8 execution authorization.
 - [ ] Migrations applied to disposable DB; `prisma generate` succeeds; no schema drift errors.
 - [ ] Checkout happy path with Stripe test card creates one Order + PaymentAttempt + RESERVED reservations; duplicate key/active cart reuses attempt or returns 409.
 - [ ] Duplicate/concurrent checkout attempts do not create duplicate orders/Sessions; expired/uncertain outcomes handled per policy.
