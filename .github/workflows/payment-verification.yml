@@ -1,0 +1,200 @@
+name: Payment Verification
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: payment-verification-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-linux:
+    name: Linux native Prisma, PostgreSQL, build and Redis verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://postgres:zkr_ci_local_only@127.0.0.1:5432/zkr_ci
+      DIRECT_URL: postgresql://postgres:zkr_ci_local_only@127.0.0.1:5432/zkr_ci
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: zkr_ci_local_only
+          POSTGRES_DB: zkr_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d zkr_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies from lockfile
+        run: npm ci
+
+      - name: Verify disposable local service targets
+        env:
+          REDIS_INTEGRATION_URL: redis://127.0.0.1:6379/0
+        run: |
+          set -euo pipefail
+          case "${DATABASE_URL:-}" in
+            postgresql://postgres:*@127.0.0.1:5432/zkr_ci) ;;
+            *) echo "Rejected database target: expected local disposable zkr_ci"; exit 1 ;;
+          esac
+          case "${DIRECT_URL:-}" in
+            postgresql://postgres:*@127.0.0.1:5432/zkr_ci) ;;
+            *) echo "Rejected direct database target: expected local disposable zkr_ci"; exit 1 ;;
+          esac
+          case "${REDIS_INTEGRATION_URL:-}" in
+            redis://127.0.0.1:6379/0) ;;
+            *) echo "Rejected Redis target: expected local disposable Redis"; exit 1 ;;
+          esac
+          echo "Verified disposable PostgreSQL (127.0.0.1:5432/zkr_ci) and Redis (127.0.0.1:6379/0)."
+
+      - name: Validate and generate Prisma Client for Linux
+        run: |
+          set -euo pipefail
+          npx prisma validate
+          npx prisma generate
+
+      - name: Apply full migration chain to disposable PostgreSQL
+        run: |
+          set -euo pipefail
+          npx prisma migrate deploy
+          npx prisma migrate status
+
+      - name: Run native Prisma PostgreSQL integration tests
+        env:
+          DATABASE_URL: postgresql://local:local@127.0.0.1:5432/zkr_unused
+          DIRECT_URL: postgresql://local:local@127.0.0.1:5432/zkr_unused
+          PAYMENT_DB_INTEGRATION_URL: postgresql://postgres:zkr_ci_local_only@127.0.0.1:5432/zkr_ci
+          PAYMENT_DB_INTEGRATION_CONFIRM_DISPOSABLE: '1'
+        run: |
+          set -euo pipefail
+          case "${PAYMENT_DB_INTEGRATION_URL:-}" in
+            postgresql://postgres:*@127.0.0.1:5432/zkr_ci) ;;
+            *) echo "Rejected integration database target"; exit 1 ;;
+          esac
+          if [ -n "${PAYMENT_DB_USE_PG_DRIVER:-}" ] || [ -n "${PAYMENT_DB_GENERATED_CLIENT:-}" ] || [ -n "${PAYMENT_DB_PG_ADAPTER_MODULE:-}" ]; then
+            echo "WASM adapter variables must not be set for native verification"
+            exit 1
+          fi
+          npm run test:payments:db
+
+      - name: Rehearse legacy data compatibility on second disposable database
+        env:
+          PGPASSWORD: zkr_ci_local_only
+        run: |
+          set -euo pipefail
+          docker exec "${{ job.services.postgres.id }}" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'CREATE DATABASE zkr_ci_legacy;'
+          mapfile -t migrations < <(find prisma/migrations -mindepth 2 -maxdepth 2 -name migration.sql | sort)
+          test "${#migrations[@]}" -eq 9
+          LEGACY_URL='postgresql://postgres:zkr_ci_local_only@127.0.0.1:5432/zkr_ci_legacy'
+          for f in "${migrations[@]:0:8}"; do
+            npx prisma db execute --url "$LEGACY_URL" --file "$f"
+          done
+          docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d zkr_ci_legacy -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO categories (id, name, slug, "updatedAt")
+            VALUES ('legacy_cat', 'Legacy Cat', 'legacy-cat', NOW());
+          INSERT INTO products (id, name, slug, sku, price, stock, "categoryId", "updatedAt")
+            VALUES ('legacy_product', 'Legacy Product', 'legacy-product', 'LEGACY-SKU', 10, -3, 'legacy_cat', NOW());
+          INSERT INTO product_variants (id, name, sku, price, stock, attributes, "productId")
+            VALUES ('legacy_variant', 'Legacy Variant', 'LEGACY-VAR', 10, -2, '{}'::jsonb, 'legacy_product');
+          INSERT INTO users (id, email, "updatedAt")
+            VALUES ('legacy_user', 'legacy@example.invalid', NOW());
+          INSERT INTO orders (id, "orderNumber", "userId", status, "paymentStatus", "paymentMethod", subtotal, tax, shipping, total, "shippingAddress", "amountRefundedMinor", "updatedAt")
+            VALUES ('legacy_order', 'LEGACY-ORDER-1', 'legacy_user', 'PENDING', 'PENDING', 'card', 10, 0, 0, 10, '{}'::jsonb, -5, NOW());
+          INSERT INTO order_items (id, "orderId", "productId", name, sku, quantity, price, total)
+            VALUES ('legacy_item', 'legacy_order', 'legacy_product', 'Legacy Product', 'LEGACY-SKU', 1, 10, 10);
+          INSERT INTO refunds (id, "orderId", "paymentIntentId", "amountMinor", currency, status, "updatedAt")
+            VALUES ('legacy_refund', 'legacy_order', 'pi_legacy', 0, 'USD', 'PENDING', NOW());
+          INSERT INTO inventory_reservations (id, "orderId", "orderItemId", "productId", quantity, status, "updatedAt")
+            VALUES ('legacy_res', 'legacy_order', 'legacy_item', 'legacy_product', 0, 'RESERVED', NOW());
+          SQL
+          npx prisma db execute --url "$LEGACY_URL" --file "${migrations[8]}"
+          test "$(docker exec "${{ job.services.postgres.id }}" psql -U postgres -d zkr_ci_legacy -tAc "SELECT count(*) FROM products WHERE id='legacy_product' AND stock=-3")" = "1"
+          test "$(docker exec "${{ job.services.postgres.id }}" psql -U postgres -d zkr_ci_legacy -tAc "SELECT count(*) FROM pg_constraint WHERE contype='c' AND conname IN ('refunds_amountMinor_positive','orders_amountRefundedMinor_nonnegative','inventory_reservations_quantity_positive','products_stock_nonnegative','product_variants_stock_nonnegative') AND NOT convalidated")" = "5"
+          if docker exec "${{ job.services.postgres.id }}" psql -U postgres -d zkr_ci_legacy -v ON_ERROR_STOP=1 -c "UPDATE products SET stock=-4 WHERE id='legacy_product'" >/tmp/legacy-reject.log 2>&1; then
+            echo "Expected new invalid write to be rejected"
+            exit 1
+          fi
+          grep -q 'products_stock_nonnegative' /tmp/legacy-reject.log
+          docker exec "${{ job.services.postgres.id }}" psql -U postgres -d zkr_ci_legacy -v ON_ERROR_STOP=1 <<'SQL'
+          ALTER TABLE "refunds" VALIDATE CONSTRAINT "refunds_amountMinor_positive";
+          ALTER TABLE "orders" VALIDATE CONSTRAINT "orders_amountRefundedMinor_nonnegative";
+          ALTER TABLE "inventory_reservations" VALIDATE CONSTRAINT "inventory_reservations_quantity_positive";
+          ALTER TABLE "products" VALIDATE CONSTRAINT "products_stock_nonnegative";
+          ALTER TABLE "product_variants" VALIDATE CONSTRAINT "product_variants_stock_nonnegative";
+          SQL
+          test "$(docker exec "${{ job.services.postgres.id }}" psql -U postgres -d zkr_ci_legacy -tAc "SELECT count(*) FROM pg_constraint WHERE contype='c' AND conname IN ('refunds_amountMinor_positive','orders_amountRefundedMinor_nonnegative','inventory_reservations_quantity_positive','products_stock_nonnegative','product_variants_stock_nonnegative') AND convalidated")" = "5"
+          if docker exec "${{ job.services.postgres.id }}" psql -U postgres -d zkr_ci_legacy -v ON_ERROR_STOP=1 -c "UPDATE products SET stock=-5 WHERE id='legacy_product'" >/tmp/legacy-reject-validated.log 2>&1; then
+            echo "Expected invalid write to remain rejected after validation"
+            exit 1
+          fi
+
+      - name: Build production application with disposable database
+        env:
+          NODE_ENV: production
+          NEXTAUTH_URL: http://127.0.0.1:3000
+          NEXT_PUBLIC_APP_URL: http://127.0.0.1:3000
+          NEXT_PUBLIC_APP_NAME: ZKR
+          AUTH_SECRET: ci-build-only-secret
+          NEXTAUTH_SECRET: ci-build-only-secret
+          STRIPE_EXPECTED_MODE: test
+          STRIPE_SECRET_KEY: sk_test_ci_dummy
+          NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: pk_test_ci_dummy
+          STRIPE_WEBHOOK_SECRET: whsec_ci_dummy
+          EMAIL_FROM: ZKR Test <test@example.invalid>
+        run: npm run build
+
+      - name: Run offline payment and security suites
+        env:
+          STRIPE_EXPECTED_MODE: test
+          STRIPE_SECRET_KEY: sk_test_ci_dummy
+          NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: pk_test_ci_dummy
+          STRIPE_WEBHOOK_SECRET: whsec_ci_dummy
+        run: |
+          set -euo pipefail
+          npm run test:m1
+          npm run test:m2
+          npm run test:recovery
+          npm run test:m3
+          npm run test:m4
+          npm run test:m5
+          npm run test:m6
+          npm run test:m7
+          npm test
+          npm run test:stripe:offline
+          npx tsc --noEmit
+          npm run lint
+
+      - name: Run real Redis operational integration tests
+        env:
+          REDIS_INTEGRATION_URL: redis://127.0.0.1:6379/0
+        run: npm run test:redis:integration

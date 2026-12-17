@@ -16,6 +16,7 @@
     "test:auth:http": "node --import tsx --test tests/auth.http.test.ts",
     "test:stripe:offline": "node --import tsx --test tests/stripe.webhook.test.ts",
     "test:payments:db": "node --import tsx --test tests/payment-db.integration.test.ts",
+    "test:redis:integration": "node --import tsx --test tests/operational-redis.integration.test.ts",
     "test:orders": "node --import tsx --test tests/order-safety.integration.test.ts",
     "test:m1": "node --import tsx --test tests/payment-foundation.test.ts",
     "test:m2": "node --import tsx --test tests/checkout-m2.test.ts",
