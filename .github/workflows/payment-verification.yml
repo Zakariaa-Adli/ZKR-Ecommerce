@@ -108,8 +108,6 @@ jobs:
           npm run test:payments:db
 
       - name: Rehearse legacy data compatibility on second disposable database
-        env:
-          PGPASSWORD: zkr_ci_local_only
         run: |
           set -euo pipefail
           docker exec "${{ job.services.postgres.id }}" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'CREATE DATABASE zkr_ci_legacy;'
@@ -145,7 +143,14 @@ jobs:
             exit 1
           fi
           grep -q 'products_stock_nonnegative' /tmp/legacy-reject.log
-          docker exec "${{ job.services.postgres.id }}" psql -U postgres -d zkr_ci_legacy -v ON_ERROR_STOP=1 <<'SQL'
+          docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d zkr_ci_legacy -v ON_ERROR_STOP=1 <<'SQL'
+          UPDATE products SET stock = 0 WHERE id = 'legacy_product';
+          UPDATE product_variants SET stock = 0 WHERE id = 'legacy_variant';
+          UPDATE orders SET "amountRefundedMinor" = 0 WHERE id = 'legacy_order';
+          UPDATE refunds SET "amountMinor" = 1 WHERE id = 'legacy_refund';
+          UPDATE inventory_reservations SET quantity = 1 WHERE id = 'legacy_res';
+          SQL
+          docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d zkr_ci_legacy -v ON_ERROR_STOP=1 <<'SQL'
           ALTER TABLE "refunds" VALIDATE CONSTRAINT "refunds_amountMinor_positive";
           ALTER TABLE "orders" VALIDATE CONSTRAINT "orders_amountRefundedMinor_nonnegative";
           ALTER TABLE "inventory_reservations" VALIDATE CONSTRAINT "inventory_reservations_quantity_positive";
@@ -157,6 +162,8 @@ jobs:
             echo "Expected invalid write to remain rejected after validation"
             exit 1
           fi
+          grep -q 'products_stock_nonnegative' /tmp/legacy-reject-validated.log
+          echo "Legacy rehearsal passed: 5 NOT VALID constraints, cleanup, validation, and enforced writes."
 
       - name: Build production application with disposable database
         env:
