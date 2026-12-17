@@ -95,3 +95,25 @@ This file records implementation decisions and reasons. Earlier decisions remain
 **Migration impact:** Additive migration `20261216040000_outbox_lease_token` adds nullable `outbox_messages.leaseToken`. No data backfill is required; old tokens are not used for new claims.
 
 **Email delivery guarantee (F-06):** Resend SDK 3.2.0 exposes no typed idempotency-key option (`CreateEmailRequestOptions`/`PostOptions` only expose `query`). Lease fencing reduces double sends after stale workers, but provider delivery remains **at-least-once/best-effort**, not exactly-once. Documentation and operations must not claim exactly-once delivery.
+
+## ADR-014 — Explicit Stripe mode and fail-closed configuration (2026-12-16 remediation, F-11)
+
+**Decision:** `expectedStripeLivemodeWithConfig()` requires `STRIPE_EXPECTED_MODE=test|live`, requires a present secret key and known test/live prefixes for secret and publishable keys, and rejects a mode mismatch. Checkout flags the attempt/order for review with `STRIPE_MODE_CONFIG_<reason>`; webhook and reconciliation routes return 503. Mode is never guessed from a key prefix on these paths.
+
+**Reason:** Key-prefix guessing can silently accept live events in a test deployment or test events in a live deployment. Explicit configuration and fail-closed errors are auditable and safer.
+
+## ADR-015 — Shared Redis operational rate limits and bounded request bodies (2026-12-16 remediation, F-09/F-14)
+
+**Decision:** Operational endpoints (`health`, `metrics`, `recovery`, `reconciliation`) use a Redis fixed-window limiter with one atomic Lua script (`INCR`, `PEXPIRE`, `PTTL`). Production fails closed with 503 when Redis is missing or errors; non-production falls back to an in-memory limiter. Client IP is taken only from the explicitly configured `OPERATIONAL_CLIENT_IP_HEADER`; `x-forwarded-for`, `x-real-ip` and `forwarded` are never trusted. Each endpoint has separate pre-auth and post-auth buckets. Webhook and internal JSON routes read bodies through `readBoundedTextBody` with byte limits (256 KiB webhook, 16 KiB internal), returning 413 for oversized bodies and 415 for non-JSON non-empty bodies while preserving the raw Stripe webhook body.
+
+**Reason:** In-memory limits are per-process and keys based on spoofable forwarding headers can be bypassed; unbounded bodies allow memory exhaustion.
+
+**Operational note:** Set `REDIS_URL` in production and set `OPERATIONAL_CLIENT_IP_HEADER` only to a header overwritten by a trusted proxy. Without these, limits share one `unknown-client` bucket or fail closed as designed.
+
+## ADR-016 — Database CHECK constraints with NOT VALID rollout (2026-12-16 remediation, F-10)
+
+**Decision:** Add five `NOT VALID` CHECK constraints (`refunds.amountMinor > 0`, `orders.amountRefundedMinor >= 0`, `inventory_reservations.quantity > 0`, `products.stock >= 0`, `product_variants.stock >= 0`) in additive migration `20261216050000_payment_invariants`. Historical rows are not scanned; new writes are enforced. Operators run documented prechecks first and validate constraints after cleanup. Apply with `prisma migrate deploy` only.
+
+**Reason:** Application-only checks can be bypassed by other writers or bugs, while validating constraints immediately could fail on legacy data. Prisma does not model CHECK constraints or the M6 partial unique index, so `migrate dev`/`db push` risk drift or constraint removal.
+
+**Migration rehearsal:** NOT RUN in this environment because no disposable PostgreSQL target is available; production is forbidden for tests.

@@ -10,11 +10,11 @@ Never run migration, reset, seed, payment or refund commands against production 
 npm run test:m1          # payment data foundation (11 tests)
 npm run test:m2          # checkout M2/M2.1 (38 tests)
 npm run test:recovery    # reservation/release transaction helpers (3 tests)
-npm run test:m3          # webhook inbox, strict verification, outbox (11 tests)
+npm run test:m3          # webhook inbox, strict verification, outbox (12 tests)
 npm run test:m4          # admin transitions and reservation guards (6 tests)
 npm run test:m5          # refund lifecycle (10 tests)
 npm run test:m6          # reconciliation worker and auth helper (7 tests)
-npm run test:m7          # logging, rate limit, health snapshot, recovery (5 tests)
+npm run test:m7          # logging, rate limit, health snapshot, recovery (9 tests)
 npm test                 # base security/policy suite (62 tests)
 ```
 
@@ -43,14 +43,61 @@ npx prisma generate
 - `20261216020000_m6_reconciliation_lease` (adds lease columns and partial unique index on `reconciliation_runs(jobName) WHERE status = 'RUNNING'`)
 - `20261216030000_m1_consumed_at` (adds nullable `inventory_reservations.consumedAt`)
 - `20261216040000_outbox_lease_token` (adds nullable `outbox_messages.leaseToken`)
+- `20261216050000_payment_invariants` (adds `NOT VALID` CHECK constraints for positive refund amount, non-negative `orders.amountRefundedMinor`, positive reservation quantity and non-negative product/product variant stock)
 
-Apply only to an approved disposable PostgreSQL database, for example:
+Apply only to an approved disposable PostgreSQL database, using `prisma migrate deploy` only:
 
 ```bash
 # Verify target host/database first; never use production.
 npx prisma migrate deploy
 npx prisma generate
 ```
+
+Do **not** use `prisma migrate dev` or `prisma db push` on any shared database. Prisma schema cannot express the M6 partial unique index `reconciliation_runs_single_running_job_key` or the Batch E CHECK constraints, so those commands can report drift or try to drop database-only invariants. `prisma migrate deploy` applies committed SQL migrations without rewriting them.
+
+### Migration prechecks and rehearsal
+
+Run these read-only prechecks on the target database before applying migrations and before validating constraints:
+
+```sql
+-- 1. Duplicate Order.paymentId (before any UNIQUE index on orders.paymentId)
+SELECT "paymentId", COUNT(*) FROM "orders"
+WHERE "paymentId" IS NOT NULL
+GROUP BY "paymentId" HAVING COUNT(*) > 1;
+
+-- 2. Negative stock
+SELECT id, stock FROM products WHERE stock < 0;
+SELECT id, stock FROM product_variants WHERE stock < 0;
+
+-- 3. Legacy active attempts
+SELECT "userId", "activeSlot", COUNT(*) FROM payment_attempts
+WHERE "activeSlot" IS NOT NULL
+GROUP BY "userId", "activeSlot" HAVING COUNT(*) > 1;
+SELECT id, status, "activeSlot" FROM payment_attempts
+WHERE "activeSlot" IS NOT NULL AND status NOT IN ('CREATING', 'OPEN');
+
+-- 4. Multiple RUNNING reconciliation runs per job
+SELECT "jobName", COUNT(*) FROM reconciliation_runs
+WHERE status = 'RUNNING'
+GROUP BY "jobName" HAVING COUNT(*) > 1;
+
+-- 5. Invalid financial values before checking Batch E constraints
+SELECT id FROM refunds WHERE "amountMinor" <= 0;
+SELECT id FROM orders WHERE "amountRefundedMinor" < 0;
+SELECT id FROM inventory_reservations WHERE quantity <= 0;
+```
+
+After fixing legacy rows, validate the `NOT VALID` constraints explicitly:
+
+```sql
+ALTER TABLE "refunds" VALIDATE CONSTRAINT "refunds_amountMinor_positive";
+ALTER TABLE "orders" VALIDATE CONSTRAINT "orders_amountRefundedMinor_nonnegative";
+ALTER TABLE "inventory_reservations" VALIDATE CONSTRAINT "inventory_reservations_quantity_positive";
+ALTER TABLE "products" VALIDATE CONSTRAINT "products_stock_nonnegative";
+ALTER TABLE "product_variants" VALIDATE CONSTRAINT "product_variants_stock_nonnegative";
+```
+
+Migration rehearsal result: **NOT RUN**. No disposable PostgreSQL server/client is available in this environment, and the configured Neon database is production and must not be used. The M6 partial index and Batch E constraints therefore remain verified only by migration SQL review, not by execution.
 
 ## Database integration tests
 
@@ -68,7 +115,7 @@ npm run test:payments:db
 
 Without those variables the suite reports tests as skipped. A skipped result is not PostgreSQL verification.
 
-Current integration coverage in `tests/payment-db.integration.test.ts` (all skipped without a disposable DB): DB-A PAID confirmation/rollback/idempotency, DB-B concurrent refund reservation, DB-C refund attachment monotonicity/conflict and webhook-before-attachment metadata race, DB-D outbox lease-token fencing/reclaim, DB-E reconciliation lease renewal/takeover/fencing and bounded dead-letter requeue.
+Current integration coverage in `tests/payment-db.integration.test.ts` (all 6 skipped without a disposable DB): DB-A PAID confirmation/rollback/idempotency, DB-B concurrent refund reservation, DB-C refund attachment monotonicity/conflict and webhook-before-attachment metadata race, DB-D outbox lease-token fencing/reclaim, DB-E reconciliation lease renewal/takeover/fencing and bounded dead-letter requeue, DB-F `NOT VALID` CHECK constraints rejecting invalid money/quantity/stock values.
 
 Email delivery note: outbox lease fencing prevents stale workers from marking rows sent/failed, but Resend SDK 3.2.0 has no typed idempotency-key option. A crash after provider acceptance and before `markSent` can resend on retry; treat delivery as **at-least-once/best-effort**, not exactly-once.
 
@@ -79,8 +126,11 @@ Set in untracked environment configuration:
 - `RECONCILIATION_SECRET` — required by `POST /api/internal/reconciliation`.
 - `OPERATIONS_SECRET` — required by `GET /api/internal/health`, `GET /api/internal/metrics`, `POST /api/internal/recovery`.
 - `STRIPE_WEBHOOK_SECRET` — required by `/api/webhooks/stripe`.
+- `STRIPE_EXPECTED_MODE` — required `test` or `live`; must match `STRIPE_SECRET_KEY` and `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` key modes. Invalid or contradictory settings fail closed: checkout flags review, webhook and reconciliation return 503.
+- `REDIS_URL` — enables the shared atomic Redis rate limiter for operational endpoints. In production, missing Redis or Redis errors return 503 `Rate limit service unavailable` (fail closed). Non-production falls back to an in-memory limiter.
+- `OPERATIONAL_CLIENT_IP_HEADER` — optional trusted proxy header name (for example `x-edge-client-ip`) whose first value is used for rate-limit keys. `x-forwarded-for`, `x-real-ip` and `forwarded` are always rejected and map to `unknown-client`.
 
-Headers accepted: `x-reconciliation-secret` / `x-operations-secret` or `Authorization: Bearer <secret>`. Missing server secret returns 503; wrong secret returns 401. Endpoints are rate limited in-process and return safe counts only.
+Headers accepted: `x-reconciliation-secret` / `x-operations-secret` or `Authorization: Bearer <secret>`. Missing server secret returns 503; wrong secret returns 401. Operational endpoints enforce separate pre-auth and post-auth limits (health/metrics 120/min each phase; recovery pre-auth 60/min and post-auth 10/min; reconciliation pre-auth 60/min and post-auth 30/min). Exceeded limits return 429 with `Retry-After`; unavailable rate-limit service in production returns 503. Webhook bodies are limited to 256 KiB; recovery and reconciliation JSON bodies are limited to 16 KiB. Oversized bodies return 413; non-empty non-JSON bodies return 415; malformed JSON returns 400. Endpoints return safe counts only.
 
 ### Run reconciliation manually
 
@@ -138,7 +188,7 @@ Optional `"id":"<outboxId>"` targets one message. The message returns to PENDING
 
 Do not use live keys. Do not paste credentials into chat/logs. Required:
 
-1. Authorized Stripe **test-mode** account/keys: `STRIPE_SECRET_KEY=sk_test_...`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_...` (existing checkout config), and test webhook signing secret `STRIPE_WEBHOOK_SECRET=whsec_...`.
+1. Authorized Stripe **test-mode** account/keys: `STRIPE_SECRET_KEY=sk_test_...`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_...` (existing checkout config), `STRIPE_EXPECTED_MODE=test`, and test webhook signing secret `STRIPE_WEBHOOK_SECRET=whsec_...`.
 2. A disposable approved PostgreSQL database with `DATABASE_URL` and `DIRECT_URL`; verify target host/name before migrating. Run migrations on it only.
 3. A running app configured with `NEXTAUTH_SECRET`, `NEXTAUTH_URL`/`NEXT_PUBLIC_APP_URL`, and (optional) test Resend key. Ensure build/start works against the disposable DB.
 4. Stripe CLI or equivalent webhook forwarding:
@@ -149,7 +199,7 @@ stripe listen --forward-to http://127.0.0.1:3000/api/webhooks/stripe \
 ```
 
 Use the CLI-provided `whsec_...` in the local server environment, or configure a test-mode webhook endpoint URL with the same events.
-5. Set operational secrets (`RECONCILIATION_SECRET`, `OPERATIONS_SECRET`) for local endpoint checks.
+5. Set operational secrets (`RECONCILIATION_SECRET`, `OPERATIONS_SECRET`) for local endpoint checks, and set `REDIS_URL` for shared rate limits where available. Without Redis in production, operational endpoints fail closed with 503.
 
 ### End-to-end M8 checklist
 

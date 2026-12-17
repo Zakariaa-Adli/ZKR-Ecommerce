@@ -279,3 +279,78 @@ Prepare real Stripe test-mode verification infrastructure/checklist without clai
 ### Migration impact
 
 - `20261216040000_outbox_lease_token` is additive and adds nullable `outbox_messages.leaseToken`; no backfill. Real PostgreSQL execution of DB-D/DB-E remains NOT RUN.
+
+## 2026-12-16 — Independent audit remediation Batch D
+
+### Findings verified
+
+- **F-09 confirmed:** operational endpoints used a process-local in-memory rate limiter keyed by an arbitrary `x-forwarded-for` value; limits were not shared across instances and failed open without protection.
+- **F-11 confirmed:** checkout, webhook and reconciliation paths selected expected Stripe livemode by key-prefix guessing without an explicit validated mode setting.
+- **F-14 confirmed:** webhook and internal routes called `request.text()` without a size limit or JSON content-type check.
+- Email failure logging also emitted raw provider errors (addressed in part 1, `8e942a6`).
+
+### Implementation
+
+- Part 1 (`8e942a6`): `src/lib/email.ts` uses a structured redacting logger and logs only provider plus error code/name on failure; `expectedStripeLivemodeWithConfig` added in `src/lib/payment-verification.ts` requiring explicit `STRIPE_EXPECTED_MODE=test|live`, rejecting missing/unknown keys, key-mode mismatches and setting mismatches with stable reason codes; missing secret key now fails closed (`STRIPE_SECRET_KEY_MISSING`).
+- Part 2 (`8d240b6`): checkout (`src/lib/checkout-service.ts`) resolves mode through `expectedStripeLivemodeWithConfig()` at all three Session verification sites and flags review with `STRIPE_MODE_CONFIG_<reason>` on failure. Webhook and reconciliation routes return 503 on invalid mode configuration and pass the resolved expected livemode to processors.
+- `src/lib/operational-rate-limit.ts`: atomic Redis Lua script (`INCR` + `PEXPIRE` + `PTTL`) fixed-window limiter shared across instances. In production, missing Redis or Redis errors fail closed with 503 `RATE_LIMIT_UNAVAILABLE`; outside production an in-memory fallback is used. Client IP comes only from the explicitly configured `OPERATIONAL_CLIENT_IP_HEADER`; `x-forwarded-for`, `x-real-ip` and `forwarded` are always rejected. Pre-auth and post-auth buckets use separate keys and limits. Health/metrics/recovery/reconciliation routes enforce both gates.
+- `src/lib/request-limits.ts`: `readBoundedTextBody` enforces a byte limit while streaming, checks `content-length` first, preserves raw text for Stripe signature verification, rejects oversized bodies with 413 and non-JSON non-empty bodies with 415. Webhook limit is 256 KiB; recovery and reconciliation limit is 16 KiB.
+- Tests: `tests/checkout-m2.test.ts` sets explicit Stripe test-mode env for offline checkout tests; `tests/payment-m3.test.ts` adds explicit mode-config fail-closed assertions (12 tests); `tests/payment-m7.test.ts` adds atomic Redis script behavior, production fail-closed 503, trusted IP header rules, pre/post auth key separation and bounded body reader tests (9 tests).
+
+### Files changed
+
+- `src/lib/email.ts`, `src/lib/payment-verification.ts`, `src/lib/operational-rate-limit.ts`, `src/lib/request-limits.ts`, `src/lib/checkout-service.ts`
+- `src/app/api/webhooks/stripe/route.ts`, `src/app/api/internal/reconciliation/route.ts`, `src/app/api/internal/recovery/route.ts`, `src/app/api/internal/health/route.ts`, `src/app/api/internal/metrics/route.ts`
+- `tests/checkout-m2.test.ts`, `tests/payment-m3.test.ts`, `tests/payment-m7.test.ts`
+
+### Validation
+
+- `npx prisma validate`: PASS.
+- `npx prisma generate`: PASS (Prisma Client 5.14.0).
+- `npx tsc --noEmit`: PASS.
+- `npm run test:m1`: 11 passed.
+- `npm run test:m2`: 38 passed.
+- `npm run test:recovery`: 3 passed.
+- `npm run test:m3`: 12 passed.
+- `npm run test:m4`: 6 passed.
+- `npm run test:m5`: 10 passed.
+- `npm run test:m6`: 7 passed.
+- `npm run test:m7`: 9 passed.
+- `npm test`: 62 passed.
+- `npm run lint`: PASS.
+- `npm run test:payments:db`: 5 skipped at Batch D validation (no disposable PostgreSQL URL; configured Neon production URL was not used).
+- Code commits: `8e942a67f292257059360fb825fd835d2bfc76de` and `8d240b665878a06dcaf621fb9a48c23a65c510c4` (`fix(payments): enforce Stripe mode, operational Redis rate limits and body limits`). Both pushed to `origin/master`; docs follow-up commit updates these docs on `origin/master`.
+
+### Migration impact
+
+- No migration for Batch D. New required configuration: `STRIPE_EXPECTED_MODE=test|live`, matching secret/publishable keys, `REDIS_URL` for shared production operational limits, and optional `OPERATIONAL_CLIENT_IP_HEADER` naming a trusted proxy header. Production without Redis returns 503 on operational endpoints.
+
+## 2026-12-16 — Independent audit remediation Batch E
+
+### Finding verified
+
+- **F-10 confirmed:** financial and inventory invariants (positive refund amount, non-negative refunded total, positive reservation quantity, non-negative stock) were enforced only in application code, and historical prechecks/runbook documentation were missing.
+
+### Implementation
+
+- Added additive migration `prisma/migrations/20261216050000_payment_invariants/migration.sql` with `NOT VALID` CHECK constraints: `refunds_amountMinor_positive`, `orders_amountRefundedMinor_nonnegative`, `inventory_reservations_quantity_positive`, `products_stock_nonnegative`, `product_variants_stock_nonnegative`. `NOT VALID` constraints do not scan or reject historical rows but apply to all new inserts and updates.
+- Added `DB-F` in `tests/payment-db.integration.test.ts` (skipped without disposable PostgreSQL) to verify each constraint rejects invalid values and valid values remain accepted.
+- Documented precheck SQL and rollout rules in `TESTING_AND_OPERATIONS.md`: duplicate `orders.paymentId`, negative stock, legacy active attempts, multiple RUNNING reconciliations per job, invalid financial values; `prisma migrate deploy` only; M6 partial unique index and CHECK constraints are not expressible in Prisma schema so `migrate dev`/`db push` must not be used.
+
+### Files changed
+
+- `prisma/migrations/20261216050000_payment_invariants/migration.sql`
+- `tests/payment-db.integration.test.ts`
+- Documentation updates in this batch.
+
+### Validation
+
+- `npx tsc --noEmit`: PASS.
+- `npm run test:payments:db`: 6 skipped (no disposable PostgreSQL URL; configured Neon production URL was not used).
+- Other suites unchanged from Batch D validation: all passed.
+- Migration rehearsal and DB-F execution: **NOT RUN** because no disposable PostgreSQL server/client is available and production must not be touched.
+- Code commit: `85c6ecf7f1f62c7a475651c883fa9e69e0f8cd0d` (`fix(payments): add NOT VALID financial and inventory check constraints`). Push status: pushed to `origin/master`; docs follow-up commit updates these docs on `origin/master`.
+
+### Migration impact
+
+- `20261216050000_payment_invariants`: additive `NOT VALID` constraints only. Validate later after historical cleanup with `ALTER TABLE ... VALIDATE CONSTRAINT ...`. Duplicate `orders.paymentId` unique indexing remains deferred until the precheck returns zero rows.

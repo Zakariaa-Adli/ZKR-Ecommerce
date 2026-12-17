@@ -4,7 +4,7 @@
 
 - Branch: `master`
 - Remote: `https://github.com/Zakariaa-Adli/ZKR-Ecommerce.git`
-- Latest pushed commit: `3f2160b012ae4e83c59d0512bfd6c64617e98114` (`docs(payments): record reconciliation implementation, operations and handoff`); a state-update commit follows on top.
+- Latest code commit: `85c6ecf7f1f62c7a475651c883fa9e69e0f8cd0d` (`fix(payments): add NOT VALID financial and inventory check constraints`); code commits `8e942a6`, `8d240b6`, `85c6ecf` pushed to `origin/master`, with a docs follow-up commit on top.
 - Commits created in this session:
   - `0bd397b` docs baseline structure
   - `b408432` M1/M2/M2.1 foundation and safety corrections
@@ -34,17 +34,18 @@
 - Production migration/deployment not authorized and not performed.
 - Legacy `tests/stripe.webhook.test.ts` is gated behind `STRIPE_TEST_MODE_E2E=1`; it requires rewriting for strict verification and real test-mode fixtures before claiming pass.
 
-## Last validation (2026-12-16)
+## Last validation (2026-12-16, after Batch E)
 
-- `npm run test:m1`: 10 passed.
+- `npm run test:m1`: 11 passed.
 - `npm run test:m2`: 38 passed.
 - `npm run test:recovery`: 3 passed.
-- `npm run test:m3`: 9 passed.
+- `npm run test:m3`: 12 passed.
 - `npm run test:m4`: 6 passed.
-- `npm run test:m5`: 7 passed.
-- `npm run test:m6`: 5 passed.
-- `npm run test:m7`: 4 passed.
+- `npm run test:m5`: 10 passed.
+- `npm run test:m6`: 7 passed.
+- `npm run test:m7`: 9 passed.
 - `npm test`: 62 passed.
+- `npm run test:payments:db`: 6 skipped (no disposable PostgreSQL URL; configured Neon production URL was not used).
 - `npx tsc --noEmit`: passed.
 - `npm run lint`: passed.
 - `npx prisma validate` with dummy localhost URLs: passed.
@@ -81,5 +82,9 @@
 - Batch A committed at `966a13ed3546e8b9a195339ede3ca260e213bcec`: F-01 and F-13 fixed in code; additive `consumedAt` migration added; one shared PAID transaction; opt-in PostgreSQL integration test file added but NOT RUN on a database yet.
 - Batch B committed at `4dc4c8fa9d94385ec3ee9a8ceea803aee485fea2`: F-02/F-03/F-04/F-07 fixed in code (Order row-lock serialization, monotonic attachment, metadata race handling, review propagation, authenticated `adminRequestRefund` server action with `refunds:write`). Unit M5 now 10 passed; real PostgreSQL tests still NOT RUN.
 - Batch C committed at `0945f31`: F-05/F-06/F-12 fixed or documented in code (authoritative webhook release rules, outbox `leaseToken` fencing, bounded selected-row requeue, reconciliation lease heartbeat and ownership fencing; Resend delivery documented as at-least-once/best-effort). Migration `20261216040000_outbox_lease_token` adds nullable `leaseToken`. Unit M3 now 11, M6 7, M7 5; DB-A–DB-E remain skipped/not run.
-- Real PostgreSQL verification remains **NOT RUN / BLOCKED**: no disposable PostgreSQL server/client is installed here, and `.env.local` points to the Neon production host, which must not be used for tests.
-- M8 not started. Production untouched.
+- Batch D committed at `8e942a6` (email error redaction and explicit Stripe mode helper) and `8d240b6` (Stripe mode wired into checkout/webhook/reconciliation, Redis atomic operational rate limiting with production 503 fail-closed behavior and trusted IP header configuration, bounded JSON body limits with 413/415 responses). M3 now 12 passed, M7 now 9 passed.
+- Batch E committed at `85c6ecf`: additive `NOT VALID` CHECK constraints migration `20261216050000_payment_invariants`, DB-F integration test (skipped without disposable DB), and migration precheck/runbook documentation.
+- Required new configuration: `STRIPE_EXPECTED_MODE=test|live` with matching secret/publishable keys; `REDIS_URL` for shared production operational limits (missing Redis returns 503 in production); optional `OPERATIONAL_CLIENT_IP_HEADER` for a trusted proxy IP header (`x-forwarded-for`, `x-real-ip`, `forwarded` are always rejected).
+- Real PostgreSQL verification remains **NOT RUN / BLOCKED**: no disposable PostgreSQL server/client is installed here, and `.env.local` points to the Neon production host, which must not be used for tests. DB-A–DB-F all skip. Migration rehearsal not performed.
+- All additive migrations (`20261215000000`–`20261216050000`) remain unapplied outside disposable testing. Apply only with `prisma migrate deploy`; never use `migrate dev` or `db push` because Prisma does not model the M6 partial unique index or the new CHECK constraints.
+- M8 not started. Production untouched. Logo changes untouched and uncommitted.
