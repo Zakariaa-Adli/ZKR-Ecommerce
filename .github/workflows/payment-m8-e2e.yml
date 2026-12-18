@@ -1,0 +1,499 @@
+name: Payment M8 Stripe Test Mode E2E
+
+# Manual-only workflow for real Stripe Test Mode E2E verification.
+# It uses disposable PostgreSQL and Redis service containers, Stripe Test Mode
+# keys from GitHub Secrets, and the Stripe CLI running on the same runner.
+# It never uses production infrastructure, live keys or real email delivery.
+# M8 requires the dedicated Stripe Test Mode account acct_1UmXOH0n1mVoNZZH.
+# The guard verifies that account identity and secret/publishable key
+# consistency through safe Stripe API calls before any install or Stripe start.
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_test_mode:
+        description: 'Type I_UNDERSTAND_NON_PRODUCTION to confirm Stripe Test Mode only'
+        required: true
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  # Never run two M8 Test Mode jobs at the same time. Do not cancel a running job.
+  group: payment-m8-stripe-test-mode
+  cancel-in-progress: false
+
+jobs:
+  m8-stripe-test-mode:
+    name: M8 Stripe Test Mode verification (disposable Ubuntu)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # GitHub Environment reference. Required reviewers and branch restrictions
+    # must be configured in repository settings; this YAML does not enforce them.
+    environment: m8-stripe-test-mode
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: zkr_m8_local_only
+          POSTGRES_DB: zkr_m8
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d zkr_m8"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgresql://postgres:zkr_m8_local_only@127.0.0.1:5432/zkr_m8
+      DIRECT_URL: postgresql://postgres:zkr_m8_local_only@127.0.0.1:5432/zkr_m8
+      M8_TEST_DATABASE_URL: postgresql://postgres:zkr_m8_local_only@127.0.0.1:5432/zkr_m8_tests
+      REDIS_URL: redis://127.0.0.1:6379/0
+      STRIPE_EXPECTED_MODE: test
+      NEXT_PUBLIC_APP_URL: http://127.0.0.1:3000
+      NEXTAUTH_URL: http://127.0.0.1:3000
+      NEXT_PUBLIC_APP_NAME: ZKR M8 Test
+      STRIPE_CLI_VERSION: 1.56.4
+      # SHA-256 of stripe_1.56.4_linux_x86_64.tar.gz from the official
+      # stripe/stripe-cli v1.56.4 release checksum file (verified 2026-12-17).
+      STRIPE_CLI_SHA256: d0e3f0d3dcdd079cf5aa50358bac476da40d990b52b33bde7c714ee876abac2b
+      M8_EXPECTED_STRIPE_ACCOUNT_ID: acct_1UmXOH0n1mVoNZZH
+      M8_E2E_DRIVER_PATH: tests/m8-stripe-e2e.test.ts
+      # SHA-256 of the approved tracked deterministic E2E driver. Update this
+      # hash in the same approved commit whenever the driver changes.
+      M8_E2E_DRIVER_SHA256: 21a0414750549d83dbb78e1b12110753536a4933e387f866a2ed4a1a1e7410e6
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 20 LTS
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Enforce M8 Test Mode and disposable target guards
+        env:
+          CONFIRM_INPUT: ${{ inputs.confirm_test_mode }}
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+          NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY }}
+          M8_AUTH_SECRET: ${{ secrets.M8_AUTH_SECRET }}
+          M8_OPERATIONS_SECRET: ${{ secrets.M8_OPERATIONS_SECRET }}
+          M8_RECONCILIATION_SECRET: ${{ secrets.M8_RECONCILIATION_SECRET }}
+          STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+        run: |
+          set -euo pipefail
+          fail() { echo "M8 guard failed: $1"; exit 1; }
+
+          [ "${CONFIRM_INPUT:-}" = "I_UNDERSTAND_NON_PRODUCTION" ] || \
+            fail "workflow_dispatch input confirm_test_mode must be I_UNDERSTAND_NON_PRODUCTION."
+          [ "${GITHUB_REF:-}" = "refs/heads/master" ] || \
+            fail "M8 must run from refs/heads/master only."
+
+          case "${STRIPE_SECRET_KEY:-}" in
+            sk_test_*) ;;
+            *) fail "STRIPE_SECRET_KEY must start with sk_test_. Live or unknown keys are rejected." ;;
+          esac
+          case "${STRIPE_SECRET_KEY:-}" in
+            *sk_live_*|*rk_live_*|*sk_test_*sk_live_*) fail "Live Stripe key material is rejected." ;;
+          esac
+          case "${NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY:-}" in
+            pk_test_*) ;;
+            *) fail "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY must start with pk_test_." ;;
+          esac
+          [ "${STRIPE_EXPECTED_MODE:-}" = "test" ] || \
+            fail "STRIPE_EXPECTED_MODE must be exactly test."
+          [ -z "${STRIPE_WEBHOOK_SECRET:-}" ] || \
+            fail "STRIPE_WEBHOOK_SECRET is configured as a GitHub Secret; remove it. The workflow obtains it from the live listener."
+          [ -z "${RESEND_API_KEY:-}" ] || \
+            fail "RESEND_API_KEY is configured as a GitHub Secret; remove it. Email delivery is disabled for M8."
+
+          [ -n "${M8_AUTH_SECRET:-}" ] || fail "GitHub Secret M8_AUTH_SECRET is missing."
+          [ "${#M8_AUTH_SECRET}" -ge 32 ] || fail "GitHub Secret M8_AUTH_SECRET must be at least 32 characters."
+          [ -n "${M8_OPERATIONS_SECRET:-}" ] || fail "GitHub Secret M8_OPERATIONS_SECRET is missing."
+          [ -n "${M8_RECONCILIATION_SECRET:-}" ] || fail "GitHub Secret M8_RECONCILIATION_SECRET is missing."
+
+          [ "${DATABASE_URL:-}" = "postgresql://postgres:zkr_m8_local_only@127.0.0.1:5432/zkr_m8" ] || \
+            fail "DATABASE_URL must target the disposable local zkr_m8 PostgreSQL service."
+          [ "${DIRECT_URL:-}" = "postgresql://postgres:zkr_m8_local_only@127.0.0.1:5432/zkr_m8" ] || \
+            fail "DIRECT_URL must target the disposable local zkr_m8 PostgreSQL service."
+          [ "${M8_TEST_DATABASE_URL:-}" = "postgresql://postgres:zkr_m8_local_only@127.0.0.1:5432/zkr_m8_tests" ] || \
+            fail "M8_TEST_DATABASE_URL must target the separate disposable local zkr_m8_tests database."
+          [ "${REDIS_URL:-}" = "redis://127.0.0.1:6379/0" ] || \
+            fail "REDIS_URL must target the disposable local Redis service."
+          [ "${NEXT_PUBLIC_APP_URL:-}" = "http://127.0.0.1:3000" ] || \
+            fail "NEXT_PUBLIC_APP_URL must be the local loopback app URL."
+          [ "${NEXTAUTH_URL:-}" = "http://127.0.0.1:3000" ] || \
+            fail "NEXTAUTH_URL must be the local loopback app URL."
+
+          # Safe authoritative account/key verification before install, build,
+          # Stripe CLI, or application start. Only the account id is printed.
+          account_json="$(curl -fsS --max-time 20 https://api.stripe.com/v1/account \
+            -H "Authorization: Bearer ${STRIPE_SECRET_KEY}")" || \
+            fail "Stripe account retrieval failed for the configured Test Mode secret key."
+          account_id="$(printf '%s' "$account_json" | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try{const j=JSON.parse(d);process.stdout.write(j.id||'')}catch{}})")"
+          [ -n "$account_id" ] || fail "Stripe account identity could not be read from the API response."
+          [ "$account_id" = "${M8_EXPECTED_STRIPE_ACCOUNT_ID:-}" ] || \
+            fail "Stripe secret key does not belong to the expected Test Mode account."
+
+          pm_json="$(curl -fsS --max-time 20 https://api.stripe.com/v1/payment_methods \
+            -H "Authorization: Bearer ${NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY}" \
+            -H 'Content-Type: application/x-www-form-urlencoded' \
+            --data-urlencode 'type=card' \
+            --data-urlencode 'card[token]=tok_visa')" || \
+            fail "Stripe publishable key could not create a Test Mode PaymentMethod."
+          pm_id="$(printf '%s' "$pm_json" | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try{const j=JSON.parse(d);process.stdout.write(j.id||'')}catch{}})")"
+          case "$pm_id" in
+            pm_*) ;;
+            *) fail "Stripe publishable key did not return a valid PaymentMethod." ;;
+          esac
+          pm_code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 \
+            "https://api.stripe.com/v1/payment_methods/${pm_id}" \
+            -H "Authorization: Bearer ${STRIPE_SECRET_KEY}" || true)"
+          [ "$pm_code" = "200" ] || \
+            fail "Stripe publishable and secret keys do not belong to the same Test Mode account."
+
+          echo "Test Mode and disposable-target guards passed. Stripe account verified: ${account_id}; publishable/secret key consistency verified. Secret values were not printed."
+
+      - name: Verify approved tracked deterministic M8 E2E driver before any Stripe start
+        run: |
+          set -euo pipefail
+          driver="$M8_E2E_DRIVER_PATH"
+          git ls-files --error-unmatch "$driver" >/dev/null 2>&1 || {
+            echo "M8 E2E driver is not tracked by Git at $driver."
+            exit 1
+          }
+          [ -s "$driver" ] || { echo "M8 E2E driver is empty."; exit 1; }
+          actual_sha="$(sha256sum "$driver" | awk '{print $1}')"
+          [ "$actual_sha" = "$M8_E2E_DRIVER_SHA256" ] || {
+            echo "M8 E2E driver SHA-256 does not match the approved driver hash."
+            exit 1
+          }
+          grep -q 'M8 real Stripe Test Mode E2E scenarios A-F' "$driver" || {
+            echo "M8 E2E driver is missing the required scenario marker."
+            exit 1
+          }
+          node -e "const p=require('./package.json'); const s=p.scripts&&p.scripts['test:m8:e2e']; if(s!=='node --import tsx --test tests/m8-stripe-e2e.test.ts'){process.exit(1)}" || {
+            echo "package.json test:m8:e2e script is missing or does not point at the approved driver."
+            exit 1
+          }
+          echo "Approved tracked driver verified (SHA-256 ${actual_sha}) and npm run test:m8:e2e is wired before any install, build, Stripe CLI start or application start."
+
+      - name: Install dependencies from lockfile
+        run: npm ci
+
+      - name: Validate and generate Prisma Client for Linux
+        run: |
+          set -euo pipefail
+          npx prisma validate
+          npx prisma generate
+
+      - name: Apply full migration chain to separate disposable PostgreSQL databases
+        run: |
+          set -euo pipefail
+          npx prisma migrate deploy
+          npx prisma migrate status
+          docker exec "${{ job.services.postgres.id }}" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'CREATE DATABASE zkr_m8_tests;'
+          DATABASE_URL="$M8_TEST_DATABASE_URL" DIRECT_URL="$M8_TEST_DATABASE_URL" npx prisma migrate deploy
+          DATABASE_URL="$M8_TEST_DATABASE_URL" DIRECT_URL="$M8_TEST_DATABASE_URL" npx prisma migrate status
+          app_applied="$(docker exec "${{ job.services.postgres.id }}" psql -U postgres -d zkr_m8 -tAc "SELECT count(*) FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL")"
+          test "$app_applied" = "9" || { echo "Expected 9 applied migrations in zkr_m8, found $app_applied"; exit 1; }
+          test_applied="$(docker exec "${{ job.services.postgres.id }}" psql -U postgres -d zkr_m8_tests -tAc "SELECT count(*) FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL")"
+          test "$test_applied" = "9" || { echo "Expected 9 applied migrations in zkr_m8_tests, found $test_applied"; exit 1; }
+          echo "Applied migrations verified: 9 in zkr_m8 and 9 in zkr_m8_tests."
+
+      - name: Install Playwright Chromium for hosted Checkout automation
+        run: npx playwright install --with-deps chromium
+
+      - name: Build production application with disposable database
+        env:
+          NODE_ENV: production
+          AUTH_SECRET: m8-build-only-secret-not-used-at-runtime
+          NEXTAUTH_SECRET: m8-build-only-secret-not-used-at-runtime
+          NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY }}
+          STRIPE_SECRET_KEY: sk_test_m8_build_placeholder
+          STRIPE_WEBHOOK_SECRET: whsec_m8_build_placeholder
+          EMAIL_FROM: 'ZKR M8 Test <test@example.invalid>'
+          RESEND_API_KEY: ''
+        run: npm run build
+
+      - name: Install checksum-verified Stripe CLI on Ubuntu runner
+        run: |
+          set -euo pipefail
+          base="https://github.com/stripe/stripe-cli/releases/download/v${STRIPE_CLI_VERSION}"
+          tarball="stripe_${STRIPE_CLI_VERSION}_linux_x86_64.tar.gz"
+          dest="$RUNNER_TEMP/stripe-cli"
+          rm -rf "$dest"
+          mkdir -p "$dest"
+          curl -fsSL "$base/$tarball" -o "$dest/$tarball"
+          printf '%s  %s\n' "$STRIPE_CLI_SHA256" "$tarball" | (cd "$dest" && sha256sum -c -)
+          tar -xzf "$dest/$tarball" -C "$dest"
+          version_output="$("$dest/stripe" --version 2>&1 | tr -d '\r')"
+          printf '%s\n' "$version_output" | sed -E 's/[^[:print:]]//g' | sed -n '1p'
+          printf '%s\n' "$version_output" | grep -F "$STRIPE_CLI_VERSION" >/dev/null || { echo "Unexpected Stripe CLI version; expected $STRIPE_CLI_VERSION."; exit 1; }
+          echo "Stripe CLI version verified: $STRIPE_CLI_VERSION"
+
+      - name: Start Stripe CLI listener and capture webhook secret into a private file
+        env:
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          command -v setsid >/dev/null 2>&1 || { echo "setsid is required for process-group cleanup."; exit 1; }
+          state="$RUNNER_TEMP/m8"
+          rm -rf "$state"
+          mkdir -p "$state"
+          chmod 700 "$state"
+          log="$state/listener.log"
+          : > "$log"
+          chmod 600 "$log"
+          events="checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.expired,checkout.session.async_payment_failed,refund.created,refund.updated,refund.failed,charge.refunded"
+
+          STRIPE_API_KEY="$STRIPE_SECRET_KEY" setsid bash -c 'echo $$ > "$1"; shift; exec "$@"' _ "$state/listener.pid" \
+            "$RUNNER_TEMP/stripe-cli/stripe" listen \
+            --events "$events" \
+            --forward-to http://127.0.0.1:3000/api/webhooks/stripe \
+            --skip-update \
+            > "$log" 2>&1 &
+
+          for _ in $(seq 1 10); do
+            [ -s "$state/listener.pid" ] && break
+            sleep 0.2
+          done
+          [ -s "$state/listener.pid" ] || { echo "Stripe CLI listener PID file was not created."; exit 1; }
+
+          extract_webhook_secret() {
+            local log_file="$1"
+            sed -E $'s/\033\\[[0-9;]*[A-Za-z]//g' "$log_file" 2>/dev/null \
+              | tr -d '\r' \
+              | grep -F 'Ready!' \
+              | grep -F 'Your webhook signing secret is' \
+              | grep -oE 'whsec_[A-Za-z0-9+/=_-]+' \
+              | sed -n '1p' || true
+          }
+
+          secret=""
+          for _ in $(seq 1 60); do
+            if ! kill -0 "$(cat "$state/listener.pid")" 2>/dev/null; then
+              echo "Stripe CLI listener exited before becoming ready. Listener output is not printed because it may contain secrets."
+              exit 1
+            fi
+            secret="$(extract_webhook_secret "$log")"
+            if [ -n "$secret" ]; then
+              break
+            fi
+            sleep 1
+          done
+
+          if [ -z "$secret" ]; then
+            echo "Stripe CLI listener did not report Ready with a whsec_ secret within 60 seconds. Listener output is not printed."
+            exit 1
+          fi
+          case "$secret" in
+            whsec_*) ;;
+            *) echo "Extracted webhook secret has unexpected format."; exit 1 ;;
+          esac
+
+          echo "::add-mask::$secret"
+          (umask 077; printf 'STRIPE_WEBHOOK_SECRET=%s\n' "$secret" > "$state/webhook.env")
+          chmod 600 "$state/webhook.env"
+          unset secret
+          echo "Stripe CLI listener is ready. Webhook signing secret captured in a private file and masked."
+          echo "Listener PID recorded. Required event types: $events"
+
+      - name: Start application and verify local readiness
+        env:
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+          NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY }}
+          AUTH_SECRET: ${{ secrets.M8_AUTH_SECRET }}
+          NEXTAUTH_SECRET: ${{ secrets.M8_AUTH_SECRET }}
+          OPERATIONS_SECRET: ${{ secrets.M8_OPERATIONS_SECRET }}
+          RECONCILIATION_SECRET: ${{ secrets.M8_RECONCILIATION_SECRET }}
+          RESEND_API_KEY: ''
+          EMAIL_FROM: 'ZKR M8 Test <test@example.invalid>'
+        run: |
+          set -euo pipefail
+          umask 077
+          command -v setsid >/dev/null 2>&1 || { echo "setsid is required for process-group cleanup."; exit 1; }
+          state="$RUNNER_TEMP/m8"
+          chmod 700 "$state" 2>/dev/null || { echo "Missing M8 state directory."; exit 1; }
+          [ -s "$state/webhook.env" ] || { echo "Missing captured webhook secret file."; exit 1; }
+          set -a
+          . "$state/webhook.env"
+          set +a
+          [ -n "${STRIPE_WEBHOOK_SECRET:-}" ] || { echo "Captured webhook secret is empty."; exit 1; }
+
+          export NODE_ENV=production
+          export DATABASE_URL="postgresql://postgres:zkr_m8_local_only@127.0.0.1:5432/zkr_m8"
+          export DIRECT_URL="$DATABASE_URL"
+          export REDIS_URL="redis://127.0.0.1:6379/0"
+          export STRIPE_EXPECTED_MODE="test"
+          export NEXT_PUBLIC_APP_URL="http://127.0.0.1:3000"
+          export NEXTAUTH_URL="http://127.0.0.1:3000"
+          export NEXT_PUBLIC_APP_NAME="ZKR M8 Test"
+          export RESEND_API_KEY=""
+
+          app_log="$state/app.log"
+          : > "$app_log"
+          chmod 600 "$app_log"
+          setsid bash -c 'echo $$ > "$1"; shift; exec "$@"' _ "$state/app.pid" \
+            npm run start -- --hostname 127.0.0.1 --port 3000 > "$app_log" 2>&1 &
+
+          for _ in $(seq 1 10); do
+            [ -s "$state/app.pid" ] && break
+            sleep 0.2
+          done
+          [ -s "$state/app.pid" ] || { echo "Application PID file was not created."; exit 1; }
+
+          sanitize_app() {
+            sed -E $'s/\033\\[[0-9;]*[A-Za-z]//g' "$app_log" 2>/dev/null \
+              | sed -E 's#whsec_[A-Za-z0-9+/=_-]+#[REDACTED]#g; s#sk_(test|live)_[A-Za-z0-9_+/=-]+#[REDACTED]#g; s#rk_(test|live)_[A-Za-z0-9_+/=-]+#[REDACTED]#g; s#pk_(test|live)_[A-Za-z0-9_+/=-]+#[REDACTED]#g; s#postgres(ql)?://[^[:space:]]+#[REDACTED_DB_URL]#g; s#[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+#[REDACTED_EMAIL]#g' \
+              | tail -n 30 || true
+          }
+
+          ready=""
+          for _ in $(seq 1 60); do
+            if ! kill -0 "$(cat "$state/app.pid")" 2>/dev/null; then
+              echo "Application exited before becoming ready."
+              sanitize_app
+              exit 1
+            fi
+            code="$(curl -s -o "$state/health.json" -w '%{http_code}' --max-time 2 \
+              -H "x-operations-secret: $OPERATIONS_SECRET" \
+              http://127.0.0.1:3000/api/internal/health || true)"
+            if [ "$code" = "200" ]; then
+              ready="1"
+              break
+            fi
+            sleep 1
+          done
+          if [ -z "$ready" ]; then
+            echo "Application health endpoint did not return HTTP 200 within 60 seconds."
+            sanitize_app
+            exit 1
+          fi
+
+          unauth_code="$(curl -s -o "$state/health-unauth.json" -w '%{http_code}' --max-time 5 \
+            http://127.0.0.1:3000/api/internal/health || true)"
+          [ "$unauth_code" = "401" ] || { echo "Expected unauthenticated health request to return 401, got $unauth_code."; exit 1; }
+
+          webhook_code="$(curl -s -o "$state/webhook-smoke.json" -w '%{http_code}' --max-time 5 \
+            -X POST http://127.0.0.1:3000/api/webhooks/stripe \
+            -H 'Content-Type: application/json' \
+            -H 'stripe-signature: t=1,v1=deadbeef' \
+            --data '{}' || true)"
+          [ "$webhook_code" = "400" ] || { echo "Expected invalid-signature webhook to return 400, got $webhook_code."; exit 1; }
+          grep -q 'invalid_signature' "$state/webhook-smoke.json" || { echo "Webhook route did not return invalid_signature."; exit 1; }
+
+          echo "Application is ready on loopback with listener-derived webhook secret, ops auth, and signed-webhook rejection verified."
+
+      - name: Run supported local integration and offline checks while listener is alive
+        env:
+          PAYMENT_DB_INTEGRATION_URL: postgresql://postgres:zkr_m8_local_only@127.0.0.1:5432/zkr_m8_tests
+          PAYMENT_DB_INTEGRATION_CONFIRM_DISPOSABLE: '1'
+          REDIS_INTEGRATION_URL: redis://127.0.0.1:6379/0
+          STRIPE_EXPECTED_MODE: test
+          STRIPE_SECRET_KEY: sk_test_offline_only
+          NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: pk_test_offline_only
+          STRIPE_WEBHOOK_SECRET: whsec_offline_only
+        run: |
+          set -euo pipefail
+          state="$RUNNER_TEMP/m8"
+          [ -f "$state/listener.pid" ] || { echo "Stripe CLI listener PID file missing."; exit 1; }
+          kill -0 "$(cat "$state/listener.pid")" 2>/dev/null || { echo "Stripe CLI listener is not alive."; exit 1; }
+
+          case "${PAYMENT_DB_INTEGRATION_URL:-}" in
+            postgresql://postgres:*@127.0.0.1:5432/zkr_m8_tests) ;;
+            *) echo "Rejected integration database target."; exit 1 ;;
+          esac
+          [ "${PAYMENT_DB_INTEGRATION_URL:-}" != "${DATABASE_URL:-}" ] || { echo "Integration database must differ from the application database."; exit 1; }
+          [ "${REDIS_INTEGRATION_URL:-}" = "redis://127.0.0.1:6379/0" ] || { echo "Rejected Redis integration target."; exit 1; }
+          if [ -n "${PAYMENT_DB_USE_PG_DRIVER:-}" ] || [ -n "${PAYMENT_DB_GENERATED_CLIENT:-}" ] || [ -n "${PAYMENT_DB_PG_ADAPTER_MODULE:-}" ]; then
+            echo "WASM adapter variables must not be set for native verification."
+            exit 1
+          fi
+
+          # Native Prisma + real disposable PostgreSQL with mocked Stripe adapters (DB-A to DB-H).
+          DATABASE_URL="postgresql://local:local@127.0.0.1:5432/zkr_unused" \
+          DIRECT_URL="postgresql://local:local@127.0.0.1:5432/zkr_unused" \
+            npm run test:payments:db
+
+          # Real disposable Redis operational rate-limit integration tests.
+          npm run test:redis:integration
+
+          # Offline strict signed webhook suite with mocked Stripe responses (no Stripe API call).
+          npm run test:stripe:offline
+
+          kill -0 "$(cat "$state/listener.pid")" 2>/dev/null || { echo "Stripe CLI listener stopped during test execution."; exit 1; }
+          echo "Listener stayed alive and supported local/offline checks passed."
+
+      - name: Run M8 real Stripe Test Mode E2E scenarios A-F
+        env:
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+          NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY }}
+          RECONCILIATION_SECRET: ${{ secrets.M8_RECONCILIATION_SECRET }}
+          OPERATIONS_SECRET: ${{ secrets.M8_OPERATIONS_SECRET }}
+        run: |
+          set -euo pipefail
+          state="$RUNNER_TEMP/m8"
+          [ -f "$state/listener.pid" ] || { echo "Stripe CLI listener PID file missing."; exit 1; }
+          kill -0 "$(cat "$state/listener.pid")" 2>/dev/null || { echo "Stripe CLI listener is not alive."; exit 1; }
+          [ -f "$state/app.pid" ] || { echo "Application PID file missing."; exit 1; }
+          kill -0 "$(cat "$state/app.pid")" 2>/dev/null || { echo "Application is not alive."; exit 1; }
+          [ -s "$state/webhook.env" ] || { echo "Captured webhook secret file is missing."; exit 1; }
+          set -a
+          . "$state/webhook.env"
+          set +a
+          [ -n "${STRIPE_WEBHOOK_SECRET:-}" ] || { echo "Captured webhook secret is empty."; exit 1; }
+
+          npm run test:m8:e2e
+
+          kill -0 "$(cat "$state/listener.pid")" 2>/dev/null || { echo "Stripe CLI listener stopped during E2E execution."; exit 1; }
+          kill -0 "$(cat "$state/app.pid")" 2>/dev/null || { echo "Application stopped during E2E execution."; exit 1; }
+          echo "Real Stripe Test Mode E2E scenarios A-F passed against the running application and Stripe CLI listener."
+
+      - name: Stop background process groups and remove temporary secrets
+        if: always()
+        run: |
+          set -uo pipefail
+          if [ -z "${RUNNER_TEMP:-}" ]; then
+            echo "RUNNER_TEMP is not set; skipping temporary file cleanup."
+            exit 0
+          fi
+          state="$RUNNER_TEMP/m8"
+          stop_group() {
+            pid_file="$1"
+            if [ -f "$pid_file" ]; then
+              pid="$(cat "$pid_file" 2>/dev/null || true)"
+              case "$pid" in
+                ''|*[!0-9]*) return 0 ;;
+              esac
+              kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+              for _ in 1 2 3 4 5; do
+                kill -0 -- "-$pid" 2>/dev/null || break
+                sleep 1
+              done
+              kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
+            fi
+          }
+          stop_group "$state/app.pid"
+          stop_group "$state/listener.pid"
+          rm -rf "$state" "$RUNNER_TEMP/stripe-cli"
+          echo "Background process groups stopped where possible and temporary secret files removed. Forced runner termination or hard timeout cannot guarantee cleanup."

@@ -15,6 +15,7 @@
     "test:auth": "node --import tsx --test tests/auth.integration.test.ts",
     "test:auth:http": "node --import tsx --test tests/auth.http.test.ts",
     "test:stripe:offline": "node --import tsx --test tests/stripe.webhook.test.ts",
+    "test:m8:e2e": "node --import tsx --test tests/m8-stripe-e2e.test.ts",
     "test:payments:db": "node --import tsx --test tests/payment-db.integration.test.ts",
     "test:redis:integration": "node --import tsx --test tests/operational-redis.integration.test.ts",
     "test:orders": "node --import tsx --test tests/order-safety.integration.test.ts",
@@ -99,6 +100,7 @@
     "autoprefixer": "10.4.19",
     "eslint": "8.57.0",
     "eslint-config-next": "14.2.3",
+    "playwright": "^1.66.1",
     "postcss": "8.4.38",
     "tailwindcss": "3.4.3",
     "tsx": "^4.11.0"
