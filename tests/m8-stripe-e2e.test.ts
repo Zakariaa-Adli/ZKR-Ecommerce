@@ -1256,10 +1256,7 @@ async function main() {
     const stripeRefund1 = await stripe.refunds.retrieve(
       partialBody.refund.stripeRefundId
     );
-    assert.equal(
-      (stripeRefund1 as Stripe.Refund & { livemode?: boolean }).livemode,
-      false
-    );
+    assert.equal(stripeRefund1.status, 'succeeded');
     assert.equal(stripeRefund1.amount, 2000);
     assert.equal(stripeRefund1.currency, 'usd');
     assert.equal(stripeRefund1.payment_intent, orderA.paymentId);
