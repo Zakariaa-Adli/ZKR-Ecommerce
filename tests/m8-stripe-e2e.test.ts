@@ -325,6 +325,15 @@ async function fillOptionalField(
   return false;
 }
 
+async function collectFrameText(page: Page): Promise<string> {
+  let combined = '';
+  for (const frame of page.frames()) {
+    const text = await frame.locator('body').innerText().catch(() => '');
+    if (text) combined += `\n${text}`;
+  }
+  return combined;
+}
+
 async function submitHostedCheckout(
   browser: Browser,
   sessionUrl: string,
@@ -628,13 +637,7 @@ async function submitHostedCheckout(
         ) {
           return { completed: true, errorText: null };
         }
-        let combined = '';
-        for (const frame of page.frames()) {
-          if (frame === page.mainFrame()) continue;
-          const text = await frame.locator('body').innerText().catch(() => '');
-          combined += `\n${text}`;
-        }
-        lastFrameText = combined;
+        lastFrameText = await collectFrameText(page);
         await sleep(500);
       }
       if (
@@ -664,9 +667,9 @@ async function submitHostedCheckout(
       ) {
         return { completed: true, errorText: null };
       }
-      const body = await page.locator('body').innerText().catch(() => '');
-      if (/declined|not successful|try again|invalid|error/i.test(body)) {
-        errorText = body;
+      const combined = await collectFrameText(page);
+      if (/declined|not successful|try again|invalid|failed/i.test(combined)) {
+        errorText = combined;
         break;
       }
       await sleep(400);
@@ -982,8 +985,15 @@ async function main() {
     assert.equal(customerOrderRes.status, 200);
     const customerOrderHtml = await customerOrderRes.text();
     assert.match(customerOrderHtml, /Paid/);
-    assert.match(customerOrderHtml, /Confirmed/);
-    assert.match(customerOrderHtml, /Payment status/i);
+    assert.ok(
+      (customerOrderHtml.match(/>Paid</g) || []).length >= 2,
+      'Customer order page must show both order and payment Paid badges'
+    );
+    assert.ok(customerOrderHtml.includes(checkoutA.orderNumber));
+    assert.doesNotMatch(
+      customerOrderHtml,
+      /Payment pending|has not been paid yet/i
+    );
 
     console.log('[M8] Scenario A passed: checkout -> hosted payment -> real webhook -> PAID/CONFIRMED once.');
 
@@ -1044,7 +1054,22 @@ async function main() {
         name: /Cancel unpaid order/i,
       });
       assert.equal(await cancelButton.isVisible(), true);
+      const actionResponse = cancelUiPage.waitForResponse(
+        (response) =>
+          response.request().method() === 'POST' &&
+          response.url().startsWith(APP_URL),
+        { timeout: 30_000 }
+      );
       await cancelButton.click();
+      const response = await actionResponse;
+      assert.ok(
+        response.status() < 400,
+        `Cancel order action failed with HTTP ${response.status()}`
+      );
+      await cancelUiPage
+        .getByText('Cancelled', { exact: true })
+        .first()
+        .waitFor({ state: 'visible', timeout: 30_000 });
     } finally {
       await cancelUiContext.close();
     }
