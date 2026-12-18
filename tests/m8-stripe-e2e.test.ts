@@ -587,6 +587,25 @@ async function submitHostedCheckout(
       '10001'
     );
 
+    // Disable the optional Link account opt-in; it requires a phone number.
+    for (const frame of page.frames()) {
+      if (frame === page.mainFrame()) continue;
+      const frameText = await frame.locator('body').innerText().catch(() => '');
+      if (!/Payment method/i.test(frameText)) continue;
+      const saveInfo = frame
+        .getByRole('checkbox', { name: /save my information/i })
+        .first();
+      if (await saveInfo.isVisible().catch(() => false)) {
+        if (await saveInfo.isChecked().catch(() => false)) {
+          await saveInfo.uncheck().catch(async () => {
+            await saveInfo.click().catch(() => {});
+          });
+          await sleep(600);
+        }
+      }
+      break;
+    }
+
     // Dismiss a possible Link / autofill prompt if present, then submit.
     const payButton = await findVisibleLocator(
       page,
@@ -616,13 +635,6 @@ async function submitHostedCheckout(
           combined += `\n${text}`;
         }
         lastFrameText = combined;
-        if (
-          /Please provide|is invalid|was declined|Your card|check your|required field/i.test(
-            combined
-          )
-        ) {
-          break;
-        }
         await sleep(500);
       }
       if (
