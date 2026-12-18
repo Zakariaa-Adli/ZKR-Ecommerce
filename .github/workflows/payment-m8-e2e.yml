@@ -75,7 +75,7 @@ jobs:
       M8_E2E_DRIVER_PATH: tests/m8-stripe-e2e.test.ts
       # SHA-256 of the approved tracked deterministic E2E driver. Update this
       # hash in the same approved commit whenever the driver changes.
-      M8_E2E_DRIVER_SHA256: 496bdea654e4eec680cd26fc0e3e148c784e471b2008e9eed2104cab011238b4
+      M8_E2E_DRIVER_SHA256: 9442d660778e0baab74ef983cae9939791e07c672c41cbd9e04ae0f72de61893
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -463,11 +463,26 @@ jobs:
           set +a
           [ -n "${STRIPE_WEBHOOK_SECRET:-}" ] || { echo "Captured webhook secret is empty."; exit 1; }
 
-          npm run test:m8:e2e
+          # Run full Chromium in headed mode under a virtual display so Stripe
+          # Checkout sees a normal desktop browser instead of headless shell.
+          command -v xvfb-run >/dev/null 2>&1 || {
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq xvfb
+          }
+          M8_HEADED=1 xvfb-run -a --server-args="-screen 0 1280x1100x24" npm run test:m8:e2e
 
           kill -0 "$(cat "$state/listener.pid")" 2>/dev/null || { echo "Stripe CLI listener stopped during E2E execution."; exit 1; }
           kill -0 "$(cat "$state/app.pid")" 2>/dev/null || { echo "Application stopped during E2E execution."; exit 1; }
           echo "Real Stripe Test Mode E2E scenarios A-F passed against the running application and Stripe CLI listener."
+
+      - name: Upload hosted Checkout failure screenshot
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m8-checkout-failure-screenshot
+          path: /tmp/m8-checkout-failure.png
+          if-no-files-found: ignore
+          retention-days: 1
 
       - name: Stop background process groups and remove temporary secrets
         if: always()

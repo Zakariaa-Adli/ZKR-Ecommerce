@@ -431,7 +431,8 @@ async function submitHostedCheckout(
           .catch(() => []);
         let host = 'unknown';
         try {
-          host = new URL(frame.url()).host;
+          const frameUrl = new URL(frame.url());
+          host = `${frameUrl.host}${frameUrl.pathname.slice(0, 80)}`;
         } catch {
           // Ignore about:blank and internal frames.
         }
@@ -463,6 +464,9 @@ async function submitHostedCheckout(
           `[${frame === page.mainFrame() ? 'main' : 'iframe'} host=${host} text=${text || 'empty'} buttons=${JSON.stringify(buttons).slice(0, 240)} inputs=${JSON.stringify(inputs).slice(0, 420)}${structure}]`
         );
       }
+      await page
+        .screenshot({ path: '/tmp/m8-checkout-failure.png', fullPage: true })
+        .catch(() => {});
       const iframeElements = await page
         .locator('iframe')
         .evaluateAll((elements) =>
@@ -665,16 +669,17 @@ async function main() {
     },
   });
 
+  const headed = process.env.M8_HEADED === '1';
   let browser: Browser;
   try {
     browser = await chromium.launch({
-      headless: true,
+      headless: !headed,
       channel: 'chromium',
       args: ['--disable-blink-features=AutomationControlled'],
     });
   } catch {
     browser = await chromium.launch({
-      headless: true,
+      headless: !headed,
       channel: 'chromium',
       args: [
         '--no-sandbox',
