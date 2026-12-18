@@ -569,12 +569,31 @@ async function submitHostedCheckout(
     await payButton.click();
 
     if (options.expectSuccess) {
-      await page.waitForURL(
-        (url) =>
-          url.origin === new URL(APP_URL).origin &&
-          url.pathname.startsWith('/checkout/success'),
-        { timeout: 90_000, waitUntil: 'domcontentloaded' }
-      );
+      try {
+        await page.waitForURL(
+          (url) =>
+            url.origin === new URL(APP_URL).origin &&
+            url.pathname.startsWith('/checkout/success'),
+          { timeout: 90_000, waitUntil: 'domcontentloaded' }
+        );
+      } catch (error) {
+        await page
+          .screenshot({ path: '/tmp/m8-checkout-failure.png', fullPage: true })
+          .catch(() => {});
+        const clean = (value: string) =>
+          value
+            .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/g, '[email]')
+            .replace(/\s+/g, ' ')
+            .trim();
+        const frameTexts: string[] = [];
+        for (const frame of page.frames()) {
+          const text = clean(await frame.locator('body').innerText().catch(() => ''));
+          if (text) frameTexts.push(`${new URL(frame.url()).host}:${text.slice(0, 500)}`);
+        }
+        throw new Error(
+          `Stripe Checkout did not redirect to success (host=${new URL(page.url()).host}, path=${new URL(page.url()).pathname}, frames=${frameTexts.join(' || ').slice(0, 3500)})\nCause: ${error instanceof Error ? error.message : 'unknown'}`
+        );
+      }
       return { completed: true, errorText: null };
     }
 
