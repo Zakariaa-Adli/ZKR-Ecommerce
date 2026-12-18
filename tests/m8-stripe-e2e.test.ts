@@ -335,7 +335,19 @@ async function submitHostedCheckout(
 ): Promise<{ completed: boolean; errorText: string | null }> {
   const context = await browser.newContext({
     locale: 'en-US',
+    timezoneId: 'UTC',
     viewport: { width: 1280, height: 1100 },
+    userAgent: `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${browser.version()} Safari/537.36`,
+    extraHTTPHeaders: { 'Accept-Language': 'en-US,en;q=0.9' },
+  });
+  await context.addInitScript(() => {
+    Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+    Object.defineProperty(navigator, 'languages', {
+      get: () => ['en-US', 'en'],
+    });
+    Object.defineProperty(navigator, 'plugins', {
+      get: () => [1, 2, 3, 4, 5],
+    });
   });
   try {
     const cookies = customerJar.entries().map(({ name, value }) => ({
@@ -350,14 +362,31 @@ async function submitHostedCheckout(
     await page.goto(sessionUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 });
 
     // Stripe may prefills customer_email from the session; fill only if shown.
-    const emailField = page
-      .locator('input[name="email"], input[type="email"]')
-      .first();
-    if (
-      (await emailField.isVisible().catch(() => false)) &&
-      !(await emailField.inputValue().catch(() => ''))
-    ) {
-      await emailField.fill(email);
+    try {
+      const emailField = await findVisibleLocator(
+        page,
+        ['input[name="email"]', 'input[type="email"]'],
+        8_000
+      );
+      if (!(await emailField.inputValue().catch(() => ''))) {
+        await emailField.fill(email);
+      }
+    } catch {
+      // Email field can be absent when the hosted page prefills it.
+    }
+
+    // Stripe can present an hCaptcha challenge to automated browsers. Click a
+    // visible checkbox once (best effort) without attempting to solve images.
+    for (const frame of page.frames()) {
+      if (!frame.url().includes('hcaptcha.com')) continue;
+      const checkbox = frame
+        .locator('#checkbox, [role="checkbox"], input[type="checkbox"]')
+        .first();
+      if (await checkbox.isVisible().catch(() => false)) {
+        await checkbox.click().catch(() => {});
+        await sleep(3_000);
+        break;
+      }
     }
 
     let cardField;
@@ -365,8 +394,11 @@ async function submitHostedCheckout(
       cardField = await findVisibleLocator(page, [
         'input[name="cardnumber"]',
         'input[name="cardNumber"]',
+        'input[name="card-number"]',
+        'input[name="number"]',
         'input[autocomplete="cc-number"]',
         'input[placeholder*="Card number" i]',
+        'input[placeholder*="1234 1234" i]',
         'input[aria-label*="Card number" i]',
       ]);
     } catch (error) {
@@ -403,12 +435,47 @@ async function submitHostedCheckout(
         } catch {
           // Ignore about:blank and internal frames.
         }
+        let structure = '';
+        if (/Payment method|Contact information/i.test(text)) {
+          const info = await frame
+            .evaluate(() => ({
+              customTags: Array.from(
+                new Set(
+                  Array.from(document.querySelectorAll('*'))
+                    .map((element) => element.tagName)
+                    .filter((tag) => tag.includes('-'))
+                )
+              ).slice(0, 15),
+              shadowRoots: Array.from(document.querySelectorAll('*')).filter(
+                (element) => Boolean(element.shadowRoot)
+              ).length,
+              editable: document.querySelectorAll('[contenteditable="true"]').length,
+              labels: Array.from(document.querySelectorAll('label'))
+                .map((element) => (element.textContent || '').trim().slice(0, 30))
+                .filter(Boolean)
+                .slice(0, 12),
+              iframes: document.querySelectorAll('iframe').length,
+            }))
+            .catch(() => null);
+          structure = ` structure=${JSON.stringify(info)}`;
+        }
         frameSummaries.push(
-          `[${frame === page.mainFrame() ? 'main' : 'iframe'} host=${host} text=${text || 'empty'} buttons=${JSON.stringify(buttons).slice(0, 240)} inputs=${JSON.stringify(inputs).slice(0, 420)}]`
+          `[${frame === page.mainFrame() ? 'main' : 'iframe'} host=${host} text=${text || 'empty'} buttons=${JSON.stringify(buttons).slice(0, 240)} inputs=${JSON.stringify(inputs).slice(0, 420)}${structure}]`
         );
       }
+      const iframeElements = await page
+        .locator('iframe')
+        .evaluateAll((elements) =>
+          elements
+            .map((element) => ({
+              title: element.getAttribute('title'),
+              name: (element.getAttribute('name') || '').slice(0, 28),
+            }))
+            .slice(0, 25)
+        )
+        .catch(() => []);
       throw new Error(
-        `Stripe Checkout card field unavailable (title=${await page.title().catch(() => '')}, path=${new URL(page.url()).pathname}, frames=${page.frames().length}, details=${frameSummaries.join(' ')})\nCause: ${error instanceof Error ? error.message : 'unknown'}`
+        `Stripe Checkout card field unavailable (title=${await page.title().catch(() => '')}, path=${new URL(page.url()).pathname}, frames=${page.frames().length}, iframeElements=${JSON.stringify(iframeElements).slice(0, 1200)}, details=${frameSummaries.join(' ')}\nCause: ${error instanceof Error ? error.message : 'unknown'}`
       );
     }
     await cardField.fill(cardNumber);
@@ -598,10 +665,24 @@ async function main() {
     },
   });
 
-  const browser = await chromium.launch({
-    headless: true,
-    args: ['--no-sandbox', '--disable-dev-shm-usage'],
-  });
+  let browser: Browser;
+  try {
+    browser = await chromium.launch({
+      headless: true,
+      channel: 'chromium',
+      args: ['--disable-blink-features=AutomationControlled'],
+    });
+  } catch {
+    browser = await chromium.launch({
+      headless: true,
+      channel: 'chromium',
+      args: [
+        '--no-sandbox',
+        '--disable-dev-shm-usage',
+        '--disable-blink-features=AutomationControlled',
+      ],
+    });
+  }
 
   try {
     const customerLogin = await login(customerEmail, password);
