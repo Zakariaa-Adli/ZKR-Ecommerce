@@ -375,6 +375,49 @@ async function submitHostedCheckout(
       // Email field can be absent when the hosted page prefills it.
     }
 
+    // Stripe Checkout lists payment methods with none selected by default.
+    // Select Card so the card number, expiry, and CVC fields are rendered.
+    {
+      const selectionDeadline = Date.now() + 20_000;
+      let selected = false;
+      while (Date.now() < selectionDeadline && !selected) {
+        for (const frame of page.frames()) {
+          if (frame === page.mainFrame()) continue;
+          const frameText = await frame
+            .locator('body')
+            .innerText()
+            .catch(() => '');
+          if (!/Payment method/i.test(frameText)) continue;
+          const candidates = [
+            frame.getByRole('radio', { name: /card/i }).first(),
+            frame
+              .locator('label, [role="radio"], button')
+              .filter({ hasText: /^\s*Card\b/i })
+              .first(),
+            frame.getByText(/^Card\b/).first(),
+          ];
+          for (const candidate of candidates) {
+            const visible = await candidate
+              .waitFor({ state: 'visible', timeout: 400 })
+              .then(() => true)
+              .catch(() => false);
+            if (!visible) continue;
+            await candidate.click();
+            await sleep(1_000);
+            selected = true;
+            break;
+          }
+          if (selected) break;
+        }
+        if (!selected) await sleep(300);
+      }
+      if (!selected) {
+        throw new Error(
+          'Stripe Checkout payment method option for Card was not found'
+        );
+      }
+    }
+
     // Stripe can present an hCaptcha challenge to automated browsers. Click a
     // visible checkbox once (best effort) without attempting to solve images.
     for (const frame of page.frames()) {
