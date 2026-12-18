@@ -162,13 +162,15 @@ async function http(
 ): Promise<Response> {
   const headers = new Headers(init.headers);
   if (jar && jar.header()) headers.set('cookie', jar.header());
-  return fetch(`${APP_URL}${pathname}`, {
+  const res = await fetch(`${APP_URL}${pathname}`, {
     method,
     ...init,
     headers,
     redirect: 'manual',
     signal: AbortSignal.timeout(90_000),
   });
+  jar?.update(res);
+  return res;
 }
 
 async function login(
