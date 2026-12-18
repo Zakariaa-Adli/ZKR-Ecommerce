@@ -370,12 +370,20 @@ async function submitHostedCheckout(
         'input[aria-label*="Card number" i]',
       ]);
     } catch (error) {
-      const bodyText = (await page.locator('body').innerText().catch(() => ''))
-        .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/g, '[email]')
-        .replace(/\s+/g, ' ')
-        .slice(0, 800);
-      const frameInputs: string[] = [];
+      const clean = (value: string) =>
+        value
+          .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/g, '[email]')
+          .replace(/\s+/g, ' ')
+          .trim();
+      const frameSummaries: string[] = [];
       for (const frame of page.frames()) {
+        const text = clean(await frame.locator('body').innerText().catch(() => '')).slice(0, 320);
+        const buttons = await frame
+          .locator('button, [role="button"]')
+          .evaluateAll((elements) =>
+            elements.map((element) => clean(element.textContent || '').slice(0, 80))
+          )
+          .catch(() => []);
         const inputs = await frame
           .locator('input')
           .evaluateAll((elements) =>
@@ -385,17 +393,22 @@ async function submitHostedCheckout(
               placeholder: element.getAttribute('placeholder'),
               autocomplete: element.getAttribute('autocomplete'),
               aria: element.getAttribute('aria-label'),
+              valueLength: (element as HTMLInputElement).value.length,
             }))
           )
           .catch(() => []);
-        if (inputs.length > 0) {
-          frameInputs.push(
-            `${frame === page.mainFrame() ? 'main' : 'iframe'}:${JSON.stringify(inputs).slice(0, 500)}`
-          );
+        let host = 'unknown';
+        try {
+          host = new URL(frame.url()).host;
+        } catch {
+          // Ignore about:blank and internal frames.
         }
+        frameSummaries.push(
+          `[${frame === page.mainFrame() ? 'main' : 'iframe'} host=${host} text=${text || 'empty'} buttons=${JSON.stringify(buttons).slice(0, 240)} inputs=${JSON.stringify(inputs).slice(0, 420)}]`
+        );
       }
       throw new Error(
-        `Stripe Checkout card field unavailable (title=${await page.title().catch(() => '')}, path=${new URL(page.url()).pathname}, frames=${page.frames().length}, inputs=${frameInputs.join(' || ') || 'none'}, body=${bodyText})\nCause: ${error instanceof Error ? error.message : 'unknown'}`
+        `Stripe Checkout card field unavailable (title=${await page.title().catch(() => '')}, path=${new URL(page.url()).pathname}, frames=${page.frames().length}, details=${frameSummaries.join(' ')})\nCause: ${error instanceof Error ? error.message : 'unknown'}`
       );
     }
     await cardField.fill(cardNumber);
