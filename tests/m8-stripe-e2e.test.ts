@@ -126,12 +126,18 @@ class CookieJar {
 
   update(res: Response): void {
     const headers = res.headers as Headers & { getSetCookie?: () => string[] };
-    const list =
-      typeof headers.getSetCookie === 'function'
-        ? headers.getSetCookie()
-        : headers.get('set-cookie')
-          ? [headers.get('set-cookie') as string]
-          : [];
+    let list: string[] = [];
+    if (typeof headers.getSetCookie === 'function') {
+      list = headers.getSetCookie();
+    } else {
+      const combined = headers.get('set-cookie');
+      // Fallback only: split combined Set-Cookie values at a comma followed by
+      // another cookie name. Expires dates have a comma followed by a digit,
+      // so they are not split.
+      list = combined
+        ? combined.split(/,\s*(?=[A-Za-z0-9_.-]+=)/)
+        : [];
+    }
 
     for (const raw of list) {
       const [pair, ...attrs] = raw.split(';');
@@ -185,16 +191,41 @@ async function login(
       json: 'true',
     }),
   });
-  await loginRes.text();
+  const loginText = await loginRes.text();
   assert.ok(
     loginRes.status === 200 || loginRes.status === 302,
-    'Credentials login did not complete'
+    `Credentials login did not complete (HTTP ${loginRes.status})`
   );
 
   const sessionRes = await http(jar, 'GET', '/api/auth/session');
   assert.equal(sessionRes.status, 200, 'Session endpoint must be available');
   const session = (await sessionRes.json()) as { user?: any };
-  assert.ok(session?.user?.email === email, 'Authenticated session missing');
+  if (session?.user?.email !== email) {
+    let loginResultPath = 'unparsed';
+    try {
+      const parsed = JSON.parse(loginText) as { url?: unknown };
+      if (typeof parsed?.url === 'string') {
+        const target = new URL(parsed.url, APP_URL);
+        const errorCode = target.searchParams.get('error');
+        loginResultPath = `${target.pathname}${errorCode ? `?error=${errorCode}` : ''}`;
+      }
+    } catch {
+      // Non-JSON redirect response.
+    }
+    const location = loginRes.headers.get('location');
+    let locationPath = 'none';
+    if (location) {
+      try {
+        const target = new URL(location, APP_URL);
+        locationPath = `${target.pathname}${target.searchParams.get('error') ? `?error=${target.searchParams.get('error')}` : ''}`;
+      } catch {
+        locationPath = 'invalid';
+      }
+    }
+    throw new Error(
+      `Authenticated session missing (loginStatus=${loginRes.status}, location=${locationPath}, loginResult=${loginResultPath}, cookieNames=${jar.entries().map((entry) => entry.name).join('|') || 'none'}, sessionKeys=${Object.keys(session || {}).join('|') || 'none'})`
+    );
+  }
   return { jar, user: session.user };
 }
 

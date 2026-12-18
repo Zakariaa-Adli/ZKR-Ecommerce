@@ -75,7 +75,7 @@ jobs:
       M8_E2E_DRIVER_PATH: tests/m8-stripe-e2e.test.ts
       # SHA-256 of the approved tracked deterministic E2E driver. Update this
       # hash in the same approved commit whenever the driver changes.
-      M8_E2E_DRIVER_SHA256: 21a0414750549d83dbb78e1b12110753536a4933e387f866a2ed4a1a1e7410e6
+      M8_E2E_DRIVER_SHA256: 8f1dece5b6bf0214540e13ede2667d877bc5b0fc215dfb332e1bcc18da36e458
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
