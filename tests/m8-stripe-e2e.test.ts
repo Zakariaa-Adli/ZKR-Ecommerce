@@ -360,13 +360,44 @@ async function submitHostedCheckout(
       await emailField.fill(email);
     }
 
-    const cardField = await findVisibleLocator(page, [
-      'input[name="cardnumber"]',
-      'input[name="cardNumber"]',
-      'input[autocomplete="cc-number"]',
-      'input[placeholder*="Card number" i]',
-      'input[aria-label*="Card number" i]',
-    ]);
+    let cardField;
+    try {
+      cardField = await findVisibleLocator(page, [
+        'input[name="cardnumber"]',
+        'input[name="cardNumber"]',
+        'input[autocomplete="cc-number"]',
+        'input[placeholder*="Card number" i]',
+        'input[aria-label*="Card number" i]',
+      ]);
+    } catch (error) {
+      const bodyText = (await page.locator('body').innerText().catch(() => ''))
+        .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/g, '[email]')
+        .replace(/\s+/g, ' ')
+        .slice(0, 800);
+      const frameInputs: string[] = [];
+      for (const frame of page.frames()) {
+        const inputs = await frame
+          .locator('input')
+          .evaluateAll((elements) =>
+            elements.map((element) => ({
+              name: element.getAttribute('name'),
+              type: element.getAttribute('type'),
+              placeholder: element.getAttribute('placeholder'),
+              autocomplete: element.getAttribute('autocomplete'),
+              aria: element.getAttribute('aria-label'),
+            }))
+          )
+          .catch(() => []);
+        if (inputs.length > 0) {
+          frameInputs.push(
+            `${frame === page.mainFrame() ? 'main' : 'iframe'}:${JSON.stringify(inputs).slice(0, 500)}`
+          );
+        }
+      }
+      throw new Error(
+        `Stripe Checkout card field unavailable (title=${await page.title().catch(() => '')}, path=${new URL(page.url()).pathname}, frames=${page.frames().length}, inputs=${frameInputs.join(' || ') || 'none'}, body=${bodyText})\nCause: ${error instanceof Error ? error.message : 'unknown'}`
+      );
+    }
     await cardField.fill(cardNumber);
 
     const expiryField = await findVisibleLocator(page, [
