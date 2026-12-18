@@ -828,7 +828,7 @@ async function main() {
       postalCode: '10001',
     };
 
-    async function createCheckout(label: string) {
+    async function createCheckout(label: string, quantity = 1) {
       const idempotencyKey = randomUUID();
       const res = await http(customerLogin.jar, 'POST', '/api/checkout', {
         headers: {
@@ -836,7 +836,7 @@ async function main() {
           'Idempotency-Key': idempotencyKey,
         },
         body: JSON.stringify({
-          items: [{ productId: product.id, quantity: 1 }],
+          items: [{ productId: product.id, quantity }],
           shippingAddress,
         }),
       });
@@ -1129,8 +1129,10 @@ async function main() {
     // ---------------------------------------------------------------------
     // Scenario D: authoritative expiration + duplicate expiration events.
     // ---------------------------------------------------------------------
-    const checkoutD = await createCheckout('D');
-    assert.equal(await getStock(), 97);
+    // Different quantity -> different cart fingerprint -> separate active slot
+    // while Scenario C's declined Checkout Session is still open.
+    const checkoutD = await createCheckout('D', 2);
+    assert.equal(await getStock(), 96);
     await stripe.checkout.sessions.expire(checkoutD.sessionId);
 
     let orderD = await waitFor(
@@ -1528,11 +1530,29 @@ async function main() {
     const badSigBody = (await badSigRes.json().catch(() => ({}))) as any;
     assert.equal(badSigBody.status, 'invalid_signature');
 
+    // Expire Scenario C's declined-but-open Checkout Session so its active
+    // checkout slot and reserved stock are released before the review fixture.
+    await stripe.checkout.sessions.expire(checkoutC.sessionId);
+    const orderCExpired = await waitFor(
+      async () => {
+        const order = await getOrder(checkoutC.orderNumber);
+        return order.status === 'FAILED' &&
+          order.paymentAttempts[0]?.status === 'EXPIRED' &&
+          order.inventoryReservations[0]?.status === 'RELEASED'
+          ? order
+          : null;
+      },
+      60_000,
+      'Scenario C declined session expiry release'
+    );
+    assert.equal(orderCExpired.outboxMessages.length, 0);
+    assert.equal(await getStock(), 99);
+
     // Review fixture order: real app checkout kept unpaid and used for
     // prepayment/out-of-order, wrong-mode, unknown-object, mismatch and PI
     // metadata review checks. It never becomes PAID or consumes stock.
     const reviewCheckout = await createCheckout('Review');
-    assert.equal(await getStock(), 97);
+    assert.equal(await getStock(), 98);
     let reviewOrder = await getOrder(reviewCheckout.orderNumber);
 
     // Premature completed event for an unpaid session -> needs review only.
@@ -1578,7 +1598,7 @@ async function main() {
     assert.equal(reviewOrder.needsReview, true);
     assert.equal(reviewOrder.inventoryReservations[0].status, 'RESERVED');
     assert.equal(reviewOrder.outboxMessages.length, 0);
-    assert.equal(await getStock(), 97);
+    assert.equal(await getStock(), 98);
     assert.ok(
       reviewOrder.transitions.some(
         (entry) => entry.action === 'PAYMENT_VERIFICATION_REVIEW'
@@ -1758,7 +1778,7 @@ async function main() {
     assert.equal(reviewOrder.status, 'PENDING');
     assert.equal(reviewOrder.outboxMessages.length, 0);
     assert.equal(reviewOrder.inventoryReservations[0].status, 'RESERVED');
-    assert.equal(await getStock(), 97);
+    assert.equal(await getStock(), 98);
 
     // Customer and admin review visibility.
     const reviewCustomerRes = await http(
@@ -1795,7 +1815,7 @@ async function main() {
     assert.equal(orderALate.paymentStatus, 'REFUNDED');
     assert.equal(orderALate.amountRefundedMinor, EXPECTED_TOTAL_MINOR);
     assert.equal(orderALate.inventoryReservations[0].status, 'CONSUMED');
-    assert.equal(await getStock(), 97);
+    assert.equal(await getStock(), 98);
 
     console.log('[M8] Scenario E passed: duplicate/concurrent/late/out-of-order events failed closed to review safely.');
 
