@@ -544,6 +544,35 @@ async function submitHostedCheckout(
     ]);
     await cvcField.fill('123');
 
+    // Stripe now requires the cardholder name and billing details.
+    await fillOptionalField(
+      page,
+      [
+        'input[name="billingName"]',
+        'input[name="name"]',
+        'input[autocomplete="cc-name"]',
+        'input[placeholder*="Name on card" i]',
+        'input[aria-label*="Name on card" i]',
+      ],
+      'M8 Customer'
+    );
+
+    for (const frame of page.frames()) {
+      for (const selector of [
+        'select[name="country"]',
+        'select[autocomplete="country"]',
+        'select[name="billingCountry"]',
+        'select[aria-label="Country"]',
+      ]) {
+        const country = frame.locator(selector).first();
+        if (await country.isVisible().catch(() => false)) {
+          await country.selectOption('US').catch(() => {});
+          await sleep(400);
+          break;
+        }
+      }
+    }
+
     // Some card forms collect a postal code inside the card element.
     await fillOptionalField(
       page,
@@ -553,6 +582,7 @@ async function submitHostedCheckout(
         'input[autocomplete="postal-code"]',
         'input[placeholder*="ZIP" i]',
         'input[aria-label*="ZIP" i]',
+        'input[aria-label*="Postal code" i]',
       ],
       '10001'
     );
@@ -569,32 +599,49 @@ async function submitHostedCheckout(
     await payButton.click();
 
     if (options.expectSuccess) {
-      try {
-        await page.waitForURL(
-          (url) =>
-            url.origin === new URL(APP_URL).origin &&
-            url.pathname.startsWith('/checkout/success'),
-          { timeout: 90_000, waitUntil: 'domcontentloaded' }
-        );
-      } catch (error) {
-        await page
-          .screenshot({ path: '/tmp/m8-checkout-failure.png', fullPage: true })
-          .catch(() => {});
-        const clean = (value: string) =>
-          value
-            .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/g, '[email]')
-            .replace(/\s+/g, ' ')
-            .trim();
-        const frameTexts: string[] = [];
-        for (const frame of page.frames()) {
-          const text = clean(await frame.locator('body').innerText().catch(() => ''));
-          if (text) frameTexts.push(`${new URL(frame.url()).host}:${text.slice(0, 500)}`);
+      const successDeadline = Date.now() + 90_000;
+      let lastFrameText = '';
+      while (Date.now() < successDeadline) {
+        const current = new URL(page.url());
+        if (
+          current.origin === new URL(APP_URL).origin &&
+          current.pathname.startsWith('/checkout/success')
+        ) {
+          return { completed: true, errorText: null };
         }
-        throw new Error(
-          `Stripe Checkout did not redirect to success (host=${new URL(page.url()).host}, path=${new URL(page.url()).pathname}, frames=${frameTexts.join(' || ').slice(0, 3500)})\nCause: ${error instanceof Error ? error.message : 'unknown'}`
-        );
+        let combined = '';
+        for (const frame of page.frames()) {
+          if (frame === page.mainFrame()) continue;
+          const text = await frame.locator('body').innerText().catch(() => '');
+          combined += `\n${text}`;
+        }
+        lastFrameText = combined;
+        if (
+          /Please provide|is invalid|was declined|Your card|check your|required field/i.test(
+            combined
+          )
+        ) {
+          break;
+        }
+        await sleep(500);
       }
-      return { completed: true, errorText: null };
+      if (
+        new URL(page.url()).origin === new URL(APP_URL).origin &&
+        new URL(page.url()).pathname.startsWith('/checkout/success')
+      ) {
+        return { completed: true, errorText: null };
+      }
+      await page
+        .screenshot({ path: '/tmp/m8-checkout-failure.png', fullPage: true })
+        .catch(() => {});
+      const clean = (value: string) =>
+        value
+          .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/g, '[email]')
+          .replace(/\s+/g, ' ')
+          .trim();
+      throw new Error(
+        `Stripe Checkout did not redirect to success (host=${new URL(page.url()).host}, path=${new URL(page.url()).pathname}, frameText=${clean(lastFrameText).slice(0, 2600)})`
+      );
     }
 
     const deadline = Date.now() + 30_000;
