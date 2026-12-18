@@ -8,6 +8,12 @@ import { Minus, Plus, Trash2, ShoppingBag, ArrowRight, Lock } from 'lucide-react
 
 import { useCartStore } from '@/stores/cart.store';
 import { formatPrice } from '@/lib/utils';
+import {
+  calculateCartTotalsMinor,
+  freeShippingRemainingMinor,
+  FREE_SHIPPING_THRESHOLD_MINOR,
+} from '@/lib/cart-totals';
+import { moneyToMinorUnits } from '@/lib/checkout-idempotency';
 import { getRecommendedProducts } from '@/services/product.service';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -38,14 +44,16 @@ export default function CartPage() {
     return null;
   }
 
-  const subtotal = items.reduce(
-    (sum, item) => sum + item.price * item.quantity,
-    0
+  const totals = calculateCartTotalsMinor(
+    items.map((item) => ({
+      unitPriceMinor: moneyToMinorUnits(item.price) ?? 0,
+      quantity: item.quantity,
+    }))
   );
-
-  const shipping = items.length === 0 ? 0 : subtotal >= 100 ? 0 : 10;
-  const tax = subtotal * 0.15; // 15% simulated tax
-  const total = subtotal + shipping + tax;
+  const subtotal = totals.subtotalMinor / 100;
+  const shipping = totals.shippingMinor / 100;
+  const tax = totals.taxMinor / 100;
+  const total = totals.totalMinor / 100;
 
   if (items.length === 0) {
     return (
@@ -160,15 +168,15 @@ export default function CartPage() {
             </CardHeader>
 
             <CardContent className="space-y-3 text-sm">
-              {subtotal < 100 && (
+              {totals.shippingMinor > 0 && (
                 <div className="mb-2 space-y-1.5 pb-3 border-b border-border">
                   <p className="text-xs text-muted-foreground tabular-price">
-                    Add <span className="text-foreground font-medium">{formatPrice(100 - subtotal)}</span> more for free shipping
+                    Add <span className="text-foreground font-medium">{formatPrice(freeShippingRemainingMinor(totals.subtotalMinor) / 100)}</span> more for free shipping
                   </p>
                   <div className="h-1.5 rounded-full bg-secondary overflow-hidden">
                     <div
                       className="h-full rounded-full bg-primary transition-all duration-300"
-                      style={{ width: `${Math.min(100, (subtotal / 100) * 100)}%` }}
+                      style={{ width: `${Math.min(100, (totals.subtotalMinor / FREE_SHIPPING_THRESHOLD_MINOR) * 100)}%` }}
                     />
                   </div>
                 </div>

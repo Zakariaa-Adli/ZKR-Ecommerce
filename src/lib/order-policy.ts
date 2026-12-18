@@ -216,7 +216,8 @@ export function getCheckoutSuccessView(
   const closed = ['CANCELLED', 'REFUNDED', 'FAILED'];
 
   if (
-    order.paymentStatus === 'PAID' &&
+    (order.paymentStatus === 'PAID' ||
+      order.paymentStatus === 'PARTIALLY_REFUNDED') &&
     !closed.includes(order.status)
   ) {
     return { state: 'confirmed', orderNumber: order.orderNumber };

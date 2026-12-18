@@ -6,6 +6,7 @@ import { authOptions } from '@/lib/auth';
 import prisma from '@/lib/prisma';
 import { retrieveCheckoutSession } from '@/lib/stripe';
 import { getCheckoutSuccessView } from '@/lib/order-policy';
+import { expectedStripeLivemodeWithConfig } from '@/lib/payment-verification';
 import { Button } from '@/components/ui/button';
 
 /**
@@ -33,13 +34,15 @@ export default async function CheckoutSuccessPage({
     paymentStatus: string;
     status: string;
   } | null = null;
+  const modeConfig = expectedStripeLivemodeWithConfig();
 
-  if (viewerId && sessionId && process.env.STRIPE_SECRET_KEY) {
+  if (viewerId && sessionId && process.env.STRIPE_SECRET_KEY && modeConfig.ok) {
     try {
       const checkoutSession = await retrieveCheckoutSession(sessionId);
+      const sessionLivemode = (checkoutSession as { livemode?: boolean }).livemode;
       const orderNumber = checkoutSession.metadata?.orderId;
 
-      if (orderNumber) {
+      if (sessionLivemode === modeConfig.expectedLivemode && orderNumber) {
         const found = await prisma.order.findUnique({
           where: { orderNumber },
           select: {
@@ -53,7 +56,10 @@ export default async function CheckoutSuccessPage({
         if (found && found.userId === viewerId) order = found;
       }
     } catch (error) {
-      console.error('checkout success lookup error:', error);
+      console.error(
+        'checkout success lookup error:',
+        error instanceof Error ? error.name : 'UnknownError'
+      );
     }
   }
 
@@ -62,7 +68,9 @@ export default async function CheckoutSuccessPage({
   const notConfirmed = view.state === 'not_confirmed';
 
   const title = confirmed
-    ? 'Order confirmed'
+    ? order?.paymentStatus === 'PARTIALLY_REFUNDED'
+      ? 'Order confirmed — partial refund processed'
+      : 'Order confirmed'
     : notConfirmed
       ? 'Payment not confirmed'
       : 'Payment processing';

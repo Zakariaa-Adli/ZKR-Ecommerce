@@ -33,6 +33,10 @@ import {
   type PricingVariant,
 } from '../src/lib/checkout-pricing';
 import {
+  calculateCartTotalsMinor,
+  freeShippingRemainingMinor,
+} from '../src/lib/cart-totals';
+import {
   ActiveCheckoutConflictError,
   IdempotencyKeyConflictError,
   type CheckoutAttemptRecord,
@@ -1813,4 +1817,52 @@ test('M2.1 terminal attempt releases active slot so a fresh key can start a new 
   assert.equal(repository.orders.size, 2);
   assert.equal(repository.allAttempts().length, 2);
   assert.equal(repository.getStock('p1'), 8);
+});
+
+test('cart totals shared policy matches server pricing at the shipping boundary', () => {
+  assert.deepEqual(
+    calculateCartTotalsMinor([{ unitPriceMinor: 5000, quantity: 2 }]),
+    { subtotalMinor: 10000, taxMinor: 1000, shippingMinor: 1000, totalMinor: 12000 }
+  );
+  assert.deepEqual(
+    calculateCartTotalsMinor([{ unitPriceMinor: 10001, quantity: 1 }]),
+    { subtotalMinor: 10001, taxMinor: 1000, shippingMinor: 0, totalMinor: 11001 }
+  );
+  assert.equal(freeShippingRemainingMinor(10000), 1);
+  assert.equal(freeShippingRemainingMinor(10001), 0);
+
+  const product: PricingProduct = {
+    id: 'p1',
+    name: 'Test Product',
+    sku: 'SKU-1',
+    price: 50,
+    stock: 10,
+  };
+  const priced = priceCheckoutLines(
+    [{ productId: 'p1', quantity: 2 }],
+    [product],
+    []
+  );
+  const shared = calculateCartTotalsMinor(
+    priced.lines.map((line) => ({
+      unitPriceMinor: line.unitPriceMinor,
+      quantity: line.quantity,
+    }))
+  );
+  assert.equal(shared.subtotalMinor, priced.subtotalMinor);
+  assert.equal(shared.taxMinor, priced.taxMinor);
+  assert.equal(shared.shippingMinor, priced.shippingMinor);
+  assert.equal(shared.totalMinor, priced.totalMinor);
+});
+
+test('partially refunded paid orders remain confirmed on checkout success', () => {
+  assert.deepEqual(
+    getCheckoutSuccessView('user-1', {
+      orderNumber: 'ZKR-1',
+      userId: 'user-1',
+      paymentStatus: 'PARTIALLY_REFUNDED',
+      status: 'CONFIRMED',
+    }),
+    { state: 'confirmed', orderNumber: 'ZKR-1' }
+  );
 });

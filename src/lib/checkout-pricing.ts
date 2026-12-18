@@ -4,6 +4,7 @@ import {
   moneyToMinorUnits,
 } from './checkout-idempotency';
 import { CheckoutRequestError } from './checkout-types';
+import { calculateCartTotalsMinor } from './cart-totals';
 
 export type PricingProduct = {
   id: string;
@@ -117,13 +118,13 @@ export function priceCheckoutLines(
     });
   }
 
-  const subtotalMinor = lines.reduce(
-    (sum, line) => sum + line.lineTotalMinor,
-    0
-  );
-  const taxMinor = Math.round(subtotalMinor * 0.1);
-  const shippingMinor = subtotalMinor > 10000 ? 0 : 1000;
-  const totalMinor = subtotalMinor + taxMinor + shippingMinor;
+  const { subtotalMinor, taxMinor, shippingMinor, totalMinor } =
+    calculateCartTotalsMinor(
+      lines.map((line) => ({
+        unitPriceMinor: line.unitPriceMinor,
+        quantity: line.quantity,
+      }))
+    );
 
   return {
     lines,

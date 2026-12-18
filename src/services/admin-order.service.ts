@@ -75,6 +75,28 @@ export async function adminGetOrder(orderNumber: string) {
       items: {
         include: { product: { include: { images: { take: 1 } } } },
       },
+      refunds: { orderBy: { createdAt: 'desc' } },
+      paymentAttempts: {
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          status: true,
+          amountMinor: true,
+          currency: true,
+          needsReview: true,
+          needsReviewReason: true,
+          failureCode: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      },
+      transitions: {
+        orderBy: { createdAt: 'desc' },
+        take: 30,
+        include: {
+          actorUser: { select: { name: true, email: true } },
+        },
+      },
     },
   });
 

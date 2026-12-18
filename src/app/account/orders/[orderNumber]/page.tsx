@@ -1,12 +1,14 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { notFound } from 'next/navigation';
-import { ArrowLeft, MapPin, Package } from 'lucide-react';
+import { ArrowLeft, MapPin, Package, RotateCcw } from 'lucide-react';
 
 import { getOrder } from '@/services/order.service';
 import { formatPrice } from '@/lib/utils';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { OrderStatusBadge } from '@/components/ecommerce/order-status-badge';
+import { PaymentStatusBadge } from '@/components/ecommerce/payment-status-badge';
+import { CancelOrderButton } from '@/components/account/cancel-order-button';
 
 export const metadata = {
   title: 'Order Details | ZKR E-Commerce',
@@ -53,8 +55,28 @@ export default async function OrderDetailPage({
             })}
           </p>
         </div>
-        <OrderStatusBadge status={order.status} />
+        <div className="flex items-center gap-2 flex-wrap">
+          <OrderStatusBadge status={order.status} />
+          <PaymentStatusBadge status={order.paymentStatus} />
+        </div>
       </div>
+
+      {order.needsReview && (
+        <div className="relative mb-6 rounded-xl border border-accent/40 bg-accent/5 p-4 text-sm text-foreground">
+          Payment verification is under review. We will update this order
+          once the review is complete. No action is needed from you right now.
+        </div>
+      )}
+
+      {order.paymentStatus === 'PENDING' && order.status === 'PENDING' && (
+        <div className="relative mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/60 bg-card p-4">
+          <p className="text-sm text-muted-foreground">
+            This order has not been paid yet. You can cancel it to release the
+            reserved stock.
+          </p>
+          <CancelOrderButton orderNumber={order.orderNumber} />
+        </div>
+      )}
 
       <div className="relative grid grid-cols-1 lg:grid-cols-3 gap-8">
         <div className="lg:col-span-2 space-y-4">
@@ -89,6 +111,35 @@ export default async function OrderDetailPage({
               ))}
             </CardContent>
           </Card>
+
+          {order.refunds?.length > 0 && (
+            <Card className="border-border/60">
+              <CardHeader>
+                <CardTitle className="text-lg flex items-center gap-2">
+                  <RotateCcw className="w-4 h-4 text-primary" />
+                  Refunds
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2 text-sm">
+                {order.refunds.map((refund: any) => (
+                  <div
+                    key={refund.id}
+                    className="flex items-center justify-between gap-3"
+                  >
+                    <span className="text-muted-foreground">
+                      {new Date(refund.createdAt).toLocaleDateString()}
+                    </span>
+                    <span className="font-medium text-foreground">
+                      {formatPrice(refund.amountMinor / 100)} {refund.currency}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      {refund.status}
+                    </span>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
 
           {shippingAddress && (
             <Card className="border-border/60">

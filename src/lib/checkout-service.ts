@@ -154,13 +154,21 @@ export async function executeCheckout(
   }
 
   const shippingAddress = input.shippingAddress;
+  const shippingRecord =
+    shippingAddress &&
+    typeof shippingAddress === 'object' &&
+    !Array.isArray(shippingAddress)
+      ? (shippingAddress as Record<string, unknown>)
+      : null;
+  const validAddressPart = (key: string, max: number) => {
+    const value = shippingRecord?.[key];
+    return typeof value === 'string' && value.trim().length > 0 && value.length <= max;
+  };
   if (
-    !shippingAddress ||
-    typeof shippingAddress !== 'object' ||
-    Array.isArray(shippingAddress) ||
-    !(shippingAddress as Record<string, unknown>).address ||
-    !(shippingAddress as Record<string, unknown>).city ||
-    !(shippingAddress as Record<string, unknown>).postalCode
+    !shippingRecord ||
+    !validAddressPart('address', 300) ||
+    !validAddressPart('city', 120) ||
+    !validAddressPart('postalCode', 32)
   ) {
     return failed(
       400,
@@ -169,7 +177,7 @@ export async function executeCheckout(
     );
   }
 
-  const normalizedShipping = shippingAddress as Record<string, unknown>;
+  const normalizedShipping = shippingRecord;
   const paymentMethod =
     typeof input.paymentMethod === 'string' && input.paymentMethod
       ? input.paymentMethod

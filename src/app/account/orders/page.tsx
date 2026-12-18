@@ -6,6 +6,7 @@ import { formatPrice } from '@/lib/utils';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { OrderStatusBadge } from '@/components/ecommerce/order-status-badge';
+import { PaymentStatusBadge } from '@/components/ecommerce/payment-status-badge';
 
 export const metadata = {
   title: 'My Orders | ZKR E-Commerce',
@@ -58,6 +59,12 @@ export default async function OrdersPage() {
                         #{order.orderNumber}
                       </p>
                       <OrderStatusBadge status={order.status} />
+                      <PaymentStatusBadge status={order.paymentStatus} />
+                      {order.needsReview && (
+                        <span className="text-xs font-medium text-accent">
+                          Under review
+                        </span>
+                      )}
                     </div>
                     <p className="text-sm text-muted-foreground mt-0.5">
                       {order._count.items} {order._count.items === 1 ? 'item' : 'items'} ·{' '}

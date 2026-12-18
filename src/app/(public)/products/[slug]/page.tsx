@@ -202,7 +202,7 @@ export default async function ProductPage({ params }: Props) {
               {
                 icon: Truck,
                 label: 'Free shipping',
-                desc: 'Orders $100+',
+                desc: 'Orders over $100',
               },
               {
                 icon: Shield,

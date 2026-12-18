@@ -58,6 +58,7 @@ export async function POST(req: Request) {
           stripe: stripeRefundAdapter,
           expectedLivemode: mode.expectedLivemode,
         },
+        expectedLivemode: mode.expectedLivemode,
         logger: consoleCheckoutLogger,
       },
       { rawBody, signature }

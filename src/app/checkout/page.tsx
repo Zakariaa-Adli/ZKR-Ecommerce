@@ -28,6 +28,8 @@ import { toast } from 'sonner';
 
 import { useCartStore } from '@/stores/cart.store';
 import { formatPrice } from '@/lib/utils';
+import { calculateCartTotalsMinor } from '@/lib/cart-totals';
+import { moneyToMinorUnits } from '@/lib/checkout-idempotency';
 import {
   clearCheckoutIdempotencyKey,
   getOrCreateCheckoutIdempotencyKeyForItems,
@@ -82,14 +84,21 @@ export default function CheckoutPage() {
   const [loading, setLoading] = useState(false);
   const [conflictNotice, setConflictNotice] = useState(false);
 
-  const subtotal = useMemo(
-    () => items.reduce((sum, item) => sum + item.price * item.quantity, 0),
+  const totals = useMemo(
+    () =>
+      calculateCartTotalsMinor(
+        items.map((item) => ({
+          unitPriceMinor: moneyToMinorUnits(item.price) ?? 0,
+          quantity: item.quantity,
+        }))
+      ),
     [items]
   );
 
-  const shipping = items.length === 0 ? 0 : subtotal >= 100 ? 0 : 10;
-  const tax = subtotal * 0.1;
-  const total = subtotal + shipping + tax;
+  const subtotal = totals.subtotalMinor / 100;
+  const shipping = totals.shippingMinor / 100;
+  const tax = totals.taxMinor / 100;
+  const total = totals.totalMinor / 100;
 
   const [recommended, setRecommended] = useState<any[]>([]);
 

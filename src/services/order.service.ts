@@ -75,6 +75,17 @@ export async function getOrder(orderNumber: string) {
         include: { product: { include: { images: { take: 1 } } } },
       },
       invoices: true,
+      refunds: {
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          amountMinor: true,
+          currency: true,
+          status: true,
+          createdAt: true,
+          refundedAt: true,
+        },
+      },
     },
   });
 
@@ -112,6 +123,7 @@ export async function cancelOrder(orderNumber: string) {
   }
 
   revalidatePath('/account/orders');
+  revalidatePath(`/account/orders/${orderNumber}`);
   return { success: true };
 }
 
