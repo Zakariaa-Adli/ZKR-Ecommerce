@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { signIn } from 'next-auth/react';
+import { signIn, getSession } from 'next-auth/react';
 import { ZkrMark } from '@/components/brand/zkr-mark';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
@@ -31,11 +31,16 @@ export default function LoginPage({
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const requestedRedirect = searchParams.get('redirect') || '/account';
-  const redirect =
-    requestedRedirect.startsWith('/') && !requestedRedirect.startsWith('//')
+
+  // Read the redirect target at submit time (not render time) so it reflects
+  // the current URL after hydration. Default to /account for customers.
+  function getSafeRedirect(): string {
+    const requestedRedirect = searchParams.get('redirect') || '/account';
+    return requestedRedirect.startsWith('/') &&
+      !requestedRedirect.startsWith('//')
       ? requestedRedirect
       : '/account';
+  }
 
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -72,8 +77,23 @@ export default function LoginPage({
         return;
       }
 
+      // Determine the correct destination based on the user's role.
+      // Admins always go to /admin; customers go to their account.
+      const session = await getSession();
+      const role = (session?.user as any)?.role;
+      const isAdmin = role === 'ADMIN' || role === 'SUPER_ADMIN';
+
+      const requestedRedirect = getSafeRedirect();
+      const destination = isAdmin
+        ? requestedRedirect.startsWith('/admin')
+          ? requestedRedirect
+          : '/admin'
+        : requestedRedirect.startsWith('/admin')
+          ? '/account'
+          : requestedRedirect;
+
       toast.success('Welcome back!');
-      router.push(redirect);
+      router.replace(destination);
       router.refresh();
     } catch {
       toast.error('Something went wrong');
@@ -115,7 +135,7 @@ export default function LoginPage({
   const handleOAuth = async (provider: 'google' | 'github') => {
     setIsLoading(true);
     try {
-      await signIn(provider, { callbackUrl: redirect });
+      await signIn(provider, { callbackUrl: getSafeRedirect() });
     } catch {
       toast.error('Authentication failed');
       setIsLoading(false);
