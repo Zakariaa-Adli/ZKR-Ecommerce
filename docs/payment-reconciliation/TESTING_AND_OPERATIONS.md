@@ -17,7 +17,7 @@ npm run test:m4          # admin transitions and reservation guards (6 tests)
 npm run test:m5          # refund lifecycle (10 tests)
 npm run test:m6          # reconciliation worker and auth helper (7 tests)
 npm run test:m7          # logging, rate limit, health snapshot, recovery, body/email redaction (10 tests)
-npm test                 # base security/policy suite (62 tests)
+npm test                 # base security/policy suite (65 tests)
 npm run test:stripe:offline # strict local signed webhook verification with mocked Stripe responses (5 tests)
 ```
 
@@ -423,6 +423,8 @@ After review, commit/push is authorized separately (this phase did not commit or
 
 ## Final M8 real Stripe Test Mode verification (2026-12-19) — PASSED
 
+> Historical result on `e4e3f34`. See `Final hardening verification (2026-12-19)` below for the current verified code commit and the pending M8 run on that commit.
+
 - **Final status:** required test scope **COMPLETE — ALL REQUIRED TESTS PASSED**.
 - Protected environment `m8-stripe-test-mode` (id `31287140377`, required reviewer `Zakariaa-Adli`, deployment branch policy `master`) configured with secrets (names only): `STRIPE_SECRET_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `M8_AUTH_SECRET`, `M8_OPERATIONS_SECRET`, `M8_RECONCILIATION_SECRET`. `STRIPE_WEBHOOK_SECRET` and `RESEND_API_KEY` remain unset; the listener secret is generated per session and captured privately. No secret value was printed or committed.
 - Verified Stripe account: `acct_1UmXOH0n1mVoNZZH` via `accounts.retrieve()` plus same-account publishable-key PaymentMethod retrieval. Test Mode only; no live keys, live payments or real email delivery. Account reports `charges_enabled=false`/`details_submitted=false`, which did not block Test Mode hosted Checkout.
@@ -438,3 +440,125 @@ After review, commit/push is authorized separately (this phase did not commit or
 - Production order/payment/refund mutations, replay of production webhooks for testing.
 - Real Stripe charges, refunds, or live-mode webhook tests.
 - Logging/printing secrets, connection strings, customer personal data or raw payment payloads.
+
+## Final hardening verification (2026-12-19)
+
+**Overall verdict: `NOT READY FOR PRODUCTION`.**
+
+### Verified code and CI
+
+- Verified code commit: `24192e7b1c432321ddaa8ced30e42abf472635a6` (`master`, `origin/master` before documentation-only commits).
+- Hardening commits: `15bc944b58de68525a839d43de69f2d764e76eff`, `f817588e5a3ee51c81a02d8c1ab224dc01fe7b81`, `24192e7b1c432321ddaa8ced30e42abf472635a6`.
+- Linux CI `Payment Verification` https://github.com/Zakariaa-Adli/ZKR-Ecommerce/actions/runs/50483823570 — **completed / success** on `24192e7`:
+  - Prisma validate/generate, migrations, schema status and legacy rehearsal: PASS.
+  - Native PostgreSQL payment integration: **8/8** PASS.
+  - Production build: **48/48** static pages PASS.
+  - Offline suites: M1 11, M2 41, recovery 3, M3 12, M4 6, M5 10, M6 7, M7 10, security 65, Stripe offline 5 = **170/170** PASS.
+  - TypeScript (`tsc --noEmit`) and ESLint: PASS (no warnings/errors).
+  - Real Redis integration: **5/5** PASS.
+  - Playwright browser audit: **238/238** checks PASS, 0 failed. Screenshots artifact uploaded by the run.
+- Local Windows checks: `npx tsc --noEmit` PASS, `npm run lint` PASS, offline suites 170/170 PASS. Native Prisma/build/browser remains blocked by Application Control locally; Linux CI is authoritative.
+- Browser audit coverage on `24192e7`: two disposable ADMIN accounts, role/permission checks, admin pages, order status update, refund form labels/zero validation/over-refund `409 EXCEEDS_REMAINING`, variants, approved review/rating, cart totals, customer order states and unpaid cancellation, API 401/403/400/415 checks, axe-core WCAG A/AA scans in light/dark and desktop/mobile, skip link, command palette and mobile menu focus trap/Escape/focus return, broken images and horizontal overflow.
+- Real Stripe Test Mode workflow run https://github.com/Zakariaa-Adli/ZKR-Ecommerce/actions/runs/50484468841 on `24192e7`: **waiting for manual environment approval** (`m8-stripe-test-mode`). Do not claim a pass on `24192e7` until approved and successful. Historical pass on `e4e3f34`: run `50469729551`.
+- Resend delivery: **NOT VERIFIED** — no `RESEND_API_KEY` locally, in CI or M8. `scripts/test-resend.mjs` is dry-run by default and limited to Resend test addresses.
+- Security blockers: `npm audit --omit=dev` reports 1 critical (`next`), 2 high (nested `nanoid`, `postcss`) and 2 moderate findings. The critical fix requires a major Next.js upgrade; `image/avif` was removed as a mitigation. This is a production blocker.
+- Requested ADMIN accounts `zr7791474@gmail.com` and `zakariaaadlii@gmail.com`: **NOT FOUND** in the configured Neon database; no accounts or passwords were created. See `Admin account setup` below.
+
+## Admin account setup (ADMIN role for requested emails)
+
+Current check on the configured Neon database: both `zr7791474@gmail.com` and `zakariaaadlii@gmail.com` are absent. Existing accounts observed: `admin@zkrstore.com` (`SUPER_ADMIN`), `customer@zkrstore.com` (`CUSTOMER`), `viewer@zkrstore.com` (`EMPLOYEE`).
+
+Do not create these accounts with a shared or hardcoded password. Never print or commit passwords or `.env.local`.
+
+1. The account owner registers each email through the app's normal `/register` flow with a unique strong password, then completes email verification.
+2. Run the read-only check (dry-run is the default):
+
+```bash
+node scripts/set-admin-role.mjs \
+  --email zr7791474@gmail.com \
+  --email zakariaaadlii@gmail.com
+```
+
+The script reads `DIRECT_URL`/`DATABASE_URL` from the environment or `.env.local`, uses the Neon HTTP SQL endpoint, and prints current role/status without passwords. It must show both accounts as found and active.
+
+3. Apply the role change only after both accounts exist:
+
+```bash
+node scripts/set-admin-role.mjs \
+  --email zr7791474@gmail.com \
+  --email zakariaaadlii@gmail.com \
+  --apply
+```
+
+Safety behavior of the script:
+
+- It never creates accounts, never sets or prints passwords, and never reads or changes hashes.
+- It refuses to write if any requested account is missing, deleted or inactive.
+- It updates only existing active non-deleted `CUSTOMER`, `EMPLOYEE` or `MANAGER` accounts to `ADMIN`.
+- It never downgrades `SUPER_ADMIN` and is idempotent for accounts that already have `ADMIN`/`SUPER_ADMIN`.
+- It requires a Neon host. For another PostgreSQL host, run an equivalent reviewed parameterized `UPDATE` with a PostgreSQL client; do not use the script outside Neon.
+
+4. Verify by signing in as each account: `/admin` opens, session role is `ADMIN`, and `/admin/roles` (SUPER_ADMIN only) is not available. Permission tests exist in `tests/security.test.ts`, and the browser audit exercises two disposable `ADMIN` accounts in CI.
+
+## Resend configuration and safe test
+
+Environment variables (set in the hosting secret manager and local shell only; never commit values):
+
+- `RESEND_API_KEY` — Resend API key. If unset, the app does not send email.
+- `EMAIL_FROM` — sender such as `ZKR E-Commerce <orders@your-verified-domain>`. Verify the sending domain in Resend (SPF/DKIM; DMARC recommended). The code default `noreply@zkrstore.com` requires that domain to be verified.
+- `CONTACT_EMAIL_TO` — optional inbox for contact form submissions (defaults to an address in `src/lib/email.ts`).
+
+Safe test script: `scripts/test-resend.mjs`
+
+```bash
+# Dry run (default): validates env and recipient guard, sends nothing
+RESEND_API_KEY=... EMAIL_FROM='ZKR <mail@your-verified-domain>' \
+  RESEND_TEST_TO=delivered@resend.dev node scripts/test-resend.mjs
+
+# Send one real test message to a Resend test address
+RESEND_API_KEY=... EMAIL_FROM='ZKR <mail@your-verified-domain>' \
+  RESEND_TEST_TO=delivered@resend.dev node scripts/test-resend.mjs --send
+```
+
+- The script does not read `.env.local`, never prints the API key, and refuses any recipient outside Resend test addresses: `delivered@resend.dev`, `bounced@resend.dev`, `complained@resend.dev`, `suppressed@resend.dev` (labels like `delivered+test@resend.dev` are accepted). Resend blocks example/test domains with HTTP 422.
+- Resend test addresses simulate delivery/bounce/complaint/suppression and do not reach a real customer inbox. They still consume account quota.
+- `onboarding@resend.dev` can send only to the email address on the Resend account unless a domain is verified. Verify your domain before using any real `EMAIL_FROM`.
+- Check the Resend dashboard for the final delivery event before claiming a message was delivered.
+- **Current status: NOT VERIFIED.** No `RESEND_API_KEY` is available locally, in CI or in M8, so no email was sent and delivery is not claimed.
+
+Duplicate prevention and error handling already in code:
+
+- Transactional outbox rows have a unique `dedupeKey` and unique `(orderId, type)`; lease tokens fence workers, and retries/backoff and dead-letter handling are bounded. Stripe webhook retries do not create duplicate outbox rows in tests.
+- Delivery remains at-least-once/best-effort: if the process crashes after Resend accepts a message but before the outbox row is marked `SENT`, the message can be sent again. The Resend client has no typed idempotency-key option in the current implementation.
+- Templates escape HTML, sanitize subjects, encode token URLs, include text alternatives, and log safe failure descriptions without secrets.
+- Inspect outbox/dead-letter state with the protected operations endpoints described above; do not enable email delivery in M8 or CI with a real customer recipient.
+
+## Production deployment checklist
+
+Do not run production migrations, deploy or activate Live Stripe without explicit human approval. No items below were executed in this mission.
+
+### Blocking before production
+
+- [ ] Upgrade Next.js/React to patched versions; run `npm audit --omit=dev` and reach zero critical/high findings. The current 1 critical and 2 high findings are blockers; `image/avif` is disabled as a temporary mitigation only.
+- [ ] Create and verify both requested ADMIN accounts; run the admin role script dry-run then `--apply`; confirm each account is `ADMIN` (not `SUPER_ADMIN`) and can access `/admin` but not `/admin/roles`.
+- [ ] Verify the Resend sending domain (SPF/DKIM/DMARC); set `RESEND_API_KEY`, `EMAIL_FROM` and `CONTACT_EMAIL_TO`; send the safe test with `--send` to a `@resend.dev` address and confirm delivery in the Resend dashboard.
+- [ ] Approve and pass the M8 Test Mode workflow on the final code; keep Test Mode and Live accounts/keys separate. Configure Live Stripe keys, live webhook endpoint and `STRIPE_WEBHOOK_SECRET` only after separate approval.
+
+### Production configuration and data checks
+
+- [ ] Confirm hosting platform uses Node 20 LTS, HTTPS, the production domain, `NEXT_PUBLIC_APP_URL` and `NEXTAUTH_URL` set to the HTTPS origin.
+- [ ] Set strong unique production `AUTH_SECRET`/`NEXTAUTH_SECRET`, `OPERATIONS_SECRET`, `RECONCILIATION_SECRET`, and database/Redis credentials in the hosting secret manager only. Do not reuse test or local values.
+- [ ] Database: confirm pooled `DATABASE_URL` and unpooled `DIRECT_URL`; create a Neon backup/branch or verify point-in-time recovery; run the read-only prechecks in this document; apply migrations with `npx prisma migrate deploy` only (never `migrate dev`, `db push` or `migrate reset`); run `npx prisma generate`; confirm schema status and CHECK constraints.
+- [ ] Redis: provision managed Redis with TLS/auth and persistence; set `REDIS_URL`; confirm production rate limiting fails closed without Redis; verify no `KEYS` command is used by cache invalidation.
+- [ ] Stripe Live: set `STRIPE_EXPECTED_MODE=live`, live secret/publishable keys, live webhook endpoint URL and live `STRIPE_WEBHOOK_SECRET`; subscribe to the required payment/refund events; confirm webhook signature verification on a controlled live smoke test after approval.
+- [ ] Email workers: run the outbox worker and reconciliation job on a schedule/worker with the protected secrets; configure dead-letter/retry monitoring; confirm no test recipients remain.
+- [ ] Verify health/metrics/recovery endpoints are reachable only with their secrets; confirm structured logs redact secrets and personal data; add uptime, error-rate, webhook-failure, outbox-dead-letter and reconciliation alerts.
+- [ ] Rollback plan: record previous deployment version, database migration compatibility, backup restore path, and an owner to approve rollback. Never run destructive schema commands as rollback.
+
+### Post-deploy smoke (after approval)
+
+- [ ] Admin login with both ADMIN accounts; `/admin`, orders, products and customers load; role restrictions behave as expected.
+- [ ] Customer storefront: catalog, product detail, cart/checkout, order tracking and account pages load in both themes and on mobile.
+- [ ] Send one controlled internal test email (not a customer) after Resend domain verification; confirm Resend dashboard and outbox `SENT` status.
+- [ ] Make one controlled Live Stripe test purchase/refund only with explicit approval; verify webhook, order state, email and refund state.
+- [ ] Check logs/alerts for errors and confirm no secrets or customer personal data are exposed.

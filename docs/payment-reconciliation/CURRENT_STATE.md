@@ -1,8 +1,21 @@
 # Current State
 
-## Final status (2026-12-19)
+## Final hardening mission status (2026-12-19)
 
-- **Required test scope: COMPLETE — ALL REQUIRED TESTS PASSED.**
+- **Overall verdict: `NOT READY FOR PRODUCTION`.**
+- Verified code commit: `24192e7b1c432321ddaa8ced30e42abf472635a6` on `master` / `origin/master` (before documentation-only commits). Hardening commits: `15bc944b58de68525a839d43de69f2d764e76eff`, `f817588e5a3ee51c81a02d8c1ab224dc01fe7b81`, `24192e7b1c432321ddaa8ced30e42abf472635a6`.
+- Linux CI `Payment Verification` run https://github.com/Zakariaa-Adli/ZKR-Ecommerce/actions/runs/50483823570 — **completed / success** on `24192e7`: native PostgreSQL **8/8**, production build **48/48** pages, offline suites **170/170** (security 65), real Redis **5/5**, Playwright browser audit **238/238**, TypeScript/lint PASS.
+- axe-core WCAG A/AA scans passed in light/dark and desktop/mobile views on home, products, variant product, cart, checkout, account orders, admin dashboard and admin order detail.
+- Both requested real ADMIN accounts (`zr7791474@gmail.com`, `zakariaaadlii@gmail.com`) are **absent** in the configured Neon database; no accounts or passwords were created. Permission tests use role-matrix tests and two disposable CI ADMIN accounts.
+- Resend actual delivery: **NOT VERIFIED** (no `RESEND_API_KEY` locally, in CI or M8). Added guarded `scripts/test-resend.mjs` and Resend configuration instructions.
+- Real Stripe Test Mode workflow run https://github.com/Zakariaa-Adli/ZKR-Ecommerce/actions/runs/50484468841 on `24192e7` is **waiting for manual environment approval**. The earlier M8 pass on `e4e3f34` is historical and not a pass on the final code.
+- Security blockers: `npm audit --omit=dev` reports **1 critical** (`next`), **2 high** (nested `nanoid`, `postcss`) and **2 moderate** findings. The critical fix requires a major Next.js upgrade outside this scope; `image/avif` was removed as a mitigation.
+- Production deployment, production migrations, live Stripe keys and real customer emails were not used. Protected logos remain untouched.
+- Manual actions before production: resolve critical/high dependencies; register/verify both ADMIN accounts and run `scripts/set-admin-role.mjs --apply`; verify Resend domain/key and safe delivery; approve and pass M8 on final code; complete the production deployment checklist in `TESTING_AND_OPERATIONS.md`.
+
+## Earlier completion status (2026-12-19, historical)
+
+- **Earlier requested test scope: COMPLETE — ALL REQUIRED TESTS PASSED.**
 - M8 real Stripe Test Mode E2E scenarios A–F executed and passed on the running Next.js application with real Stripe Test Mode API calls, Stripe CLI 1.56.4 webhook forwarding, disposable PostgreSQL 16, and disposable Redis 7.
 - Linux CI (`Payment Verification`) passed on the same verified code.
 - Production migration, deployment and live-mode payments are **not performed** and remain outside this verification scope.
@@ -21,6 +34,7 @@
 - Branch: `master`; remote: `origin` = `https://github.com/Zakariaa-Adli/ZKR-Ecommerce.git`.
 - Integration/frontend commit: `da1d2f2c4b0836b7c598f9f2ddae173982d35fdc` (`fix(app): align checkout validation, pricing, refunds and order UI`).
 - E2E driver/workflow commit: `0a40e478ed0d584736c7440d900c59a2346fe018` (`test(payments): add deterministic Stripe Test Mode E2E driver and wiring`).
+- Final hardening commits: `15bc944b58de68525a839d43de69f2d764e76eff` (`Harden security and expand verified browser coverage`), `f817588e5a3ee51c81a02d8c1ab224dc01fe7b81` (`Fix axe findings and guide safe Resend test sends`), `24192e7b1c432321ddaa8ced30e42abf472635a6` (`Include avatar initials plainly in account menu label`).
 - Supported driver reliability and assertion fixes: `d6a94fb`, `ed3e52b`, `95ec39d`, `693097b`, `9b23bd7`, `fca3a90`, `f001734`, `030f407`, `f403951`, `857ff0e`, `d84089e`, `e4e3f34`.
 - Verified E2E code commit: `e4e3f340d08a09714fb4d6864d32be7d9314c01b` (clean workflow without temporary failure-screenshot upload). Prior passing run: `d84089e4c7bbc62cd2275ee482d71e022ed7287a`.
 - No force-push, amend, reset, clean or history rewrite was used. Only explicit file paths were staged; no protected logo file was staged.
@@ -113,4 +127,12 @@
 
 ## Required work remaining
 
-No required backend, frontend-integration, CI or Stripe Test Mode E2E work remains for this mission. Production rollout steps (backup, prechecks, migration validation, production deploy and live-mode activation) are intentionally outside scope and require separate authorization.
+Production readiness is blocked. Required manual actions:
+
+1. Upgrade Next.js/React to patched versions and reach zero critical/high `npm audit` findings; rerun CI.
+2. Register and verify both requested ADMIN accounts, then run `scripts/set-admin-role.mjs` dry-run and `--apply`; confirm role `ADMIN`.
+3. Verify the Resend domain, set `RESEND_API_KEY`/`EMAIL_FROM`, and confirm safe test delivery to a `@resend.dev` address via `scripts/test-resend.mjs`.
+4. Approve and pass the pending M8 Test Mode workflow on the final code; configure Live Stripe only after separate production approval.
+5. Complete production backup/PITR, migration prechecks, `prisma migrate deploy`, Redis/workers, HTTPS/DNS, monitoring and rollback checks in `TESTING_AND_OPERATIONS.md`.
+
+Production rollout steps (backup, prechecks, migration validation, production deploy and live-mode activation) are intentionally outside scope and require separate authorization.

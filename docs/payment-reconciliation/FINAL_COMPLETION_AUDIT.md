@@ -4,6 +4,8 @@
 
 **Final verdict for the requested scope: `COMPLETE — ALL REQUIRED TESTS PASSED`**
 
+> **Final hardening mission addendum (2026-12-19):** see section 8 below. The earlier completion scope remains historical; the final hardening mission verdict is **`NOT READY FOR PRODUCTION`** because critical/high dependency findings remain, the two requested ADMIN accounts are absent, Resend delivery is unverified, and the final-commit M8 run is awaiting manual approval.
+
 Production migration, deployment, live-mode payments and real email delivery were **not performed** and remain outside the authorized verification scope.
 
 ---
@@ -129,3 +131,79 @@ All previously identified findings remain remediated and covered by automated or
 - [x] Documentation updated; this final audit added.
 - [x] Commits pushed to `origin/master`; protected logos untouched.
 - [x] No fake tests, placeholder drivers, skipped required tests or deliberate final failure gate.
+
+---
+
+## 8. Final hardening mission addendum (2026-12-19)
+
+### 8.1 Final verdict and verified code
+
+**Overall final verdict: `NOT READY FOR PRODUCTION`**.
+
+- Verified code: `24192e7b1c432321ddaa8ced30e42abf472635a6` (`master`, remote `origin/master`).
+- Earlier hardening commit: `15bc944b58de68525a839d43de69f2d764e76eff`; axe/test/Resend-script fix: `f817588e5a3ee51c81a02d8c1ab224dc01fe7b81`; final label fix: `24192e7b1c432321ddaa8ced30e42abf472635a6`. Documentation-only commits follow on top of the verified code.
+- Protected user files `public/logo.png` (`D`) and `public/ZKR-Monochrome White.jpg` (`??`) were never touched, staged or committed.
+- No production services, live Stripe keys, real payments, production migrations or real customer emails were used. No database was reset or wiped.
+
+### 8.2 Tests and browser verification on `24192e7`
+
+- **Linux CI `Payment Verification`** https://github.com/Zakariaa-Adli/ZKR-Ecommerce/actions/runs/50483823570 — **completed / success**.
+  - Prisma validate/generate, migrations, `migrate status`, legacy migration rehearsal: PASS.
+  - Native PostgreSQL payment integration: **8/8** PASS.
+  - Production Next.js build: **48/48** static pages PASS.
+  - Offline suites: M1 11, M2 41, recovery 3, M3 12, M4 6, M5 10, M6 7, M7 10, security 65, Stripe offline 5 = **170/170** PASS. TypeScript and ESLint PASS.
+  - Real Redis integration: **5/5** PASS.
+  - Playwright browser audit on disposable DB/Redis production build: **238/238** checks PASS, 0 failed.
+- axe-core WCAG A/AA scans passed on home, products, variant product, cart, checkout, account orders, admin dashboard and admin order detail in light/dark and desktop/mobile views after fixes. No axe violations remain on those scanned pages.
+- Browser audit covers TWO disposable `ADMIN` accounts (session role `ADMIN`, admin pages, order status update, refund form validation and over-refund `409 EXCEEDS_REMAINING`), variants, approved review/rating, cart totals, order states/cancel, API 401/403/400/415 checks, keyboard focus trap/Escape/return, both themes, mobile/tablet layouts, broken images and horizontal overflow.
+- Local Windows checks: `npx tsc --noEmit` PASS; `npm run lint` PASS; offline suites 170/170 PASS. Local native Prisma/build/browser is still blocked by Application Control; Linux CI is authoritative.
+- **Real Stripe Test Mode E2E on final commit:** workflow run https://github.com/Zakariaa-Adli/ZKR-Ecommerce/actions/runs/50484468841 on `24192e7` is **waiting for manual environment approval** (`m8-stripe-test-mode` environment). Earlier M8 scenarios A–F passed on `e4e3f34` (run `50469729551`); that result is not a substitute for a pass on `24192e7`. Do not claim the final-commit M8 run passed unless the approval is granted and the run succeeds.
+
+### 8.3 Security audit findings
+
+| Severity | Finding | Status |
+|---|---|---|
+| CRITICAL | `next@14.2.35` dependency advisory in `npm audit --omit=dev` (image optimizer / RSC / Server Action concerns); fix requires major upgrade to `next@16.5.3` | **OPEN — production blocker.** `image/avif` was removed from `next.config.js` formats as one mitigation; framework upgrade was not safe within scope. |
+| HIGH | Nested `nanoid` and `postcss` advisories under Next.js | **OPEN — production blocker** until Next.js/React upgrade and clean audit. |
+| HIGH | Rate limiting was not atomic and could be bypassed under concurrency; cache invalidation used blocking `KEYS`; middleware did not handle `getToken` failures safely | **FIXED** in `15bc944`: atomic Redis Lua rate limiter with degraded flag/in-memory fallback, SCAN-based cache invalidation, safe middleware fail-closed handling; verified by offline/Redis CI tests. |
+| HIGH | Email/contact/refund templates interpolated user-controlled text into HTML without escaping and subjects were not sanitized | **FIXED** in `15bc944`: `escapeHtml`, subject sanitization, encoded token URLs, text alternatives, refund notification helper; escaping tests added to `tests/security.test.ts`. |
+| MEDIUM | Public contact API had unbounded JSON parsing, no content-type check and no rate limit | **FIXED**: 16KB JSON limit, content-type validation, 5 requests/10 minutes per IP, safe escaping; audit covers 400/415/rate-limit paths. |
+| MEDIUM | Public product search API had no rate limit, unbounded query, missing deleted-product filter and weak error handling | **FIXED**: rate limit, 100-character query cap, `deletedAt: null`, safe error handling. |
+| MEDIUM | Missing HTTP security headers and `X-Powered-By` exposure | **FIXED** in `next.config.js`: nosniff, frame deny, referrer policy, permissions policy, HSTS, `poweredByHeader: false`, 2MB server action limit. |
+| MEDIUM | Next.js server action body limit and remaining moderate `postcss-selector-parser` / `qs` advisories | Server action limit fixed; moderate advisories **OPEN** (non-blocking compared with critical/high, review before production). |
+| MEDIUM | Accessibility and focus-management defects found by axe/browser audit | **FIXED** in `15bc944`/`f817588`/`24192e7`: contrast palette, rating roles, accessible names, decorative icon handling, toast container semantics, command palette/mobile menu focus trap and return, disabled variant label; verified by axe scans and browser checks. |
+| LOW | Dependency maintenance (Zod 4 typing, NextAuth adapter, Resend, sharp, react-hook-form, removal of unused `next-intl`) | **FIXED** in `15bc944`; build, typecheck, lint and tests pass on upgraded versions. |
+
+Residual `npm audit --omit=dev`: 1 critical, 2 high, 2 moderate. `npm audit fix` timed out and the critical fix is a major framework migration, so it remains a manual approval/upgrade task before production.
+
+### 8.4 ADMIN account check
+
+- The two requested real emails **`zr7791474@gmail.com`** and **`zakariaaadlii@gmail.com`** were checked in the configured Neon database and **do not exist** (dry-run: `NOT FOUND (no account created)`; no rows changed).
+- Existing seeded accounts observed: `admin@zkrstore.com` (`SUPER_ADMIN`), `customer@zkrstore.com` (`CUSTOMER`), `viewer@zkrstore.com` (`EMPLOYEE`).
+- No account was created and no hardcoded or shared password was invented. `scripts/set-admin-role.mjs` dry-runs by default, never creates accounts or passwords, refuses missing/deleted/inactive accounts, updates only existing active non-deleted accounts to `ADMIN`, and never downgrades `SUPER_ADMIN`.
+- Permission tests exist in `tests/security.test.ts` (role matrix) and the Playwright audit exercises two disposable `ADMIN` accounts. The real requested accounts require the owner to register and verify them first; see `TESTING_AND_OPERATIONS.md` for exact steps.
+
+### 8.5 Resend status
+
+- Code audit: sender/from uses `EMAIL_FROM` with a default; templates now escape HTML and sanitize subjects; outbox deduplication uses unique `dedupeKey` and `(orderId, type)` plus lease tokens and bounded retries, so webhook retries do not create duplicate outbox rows in tests. Delivery remains at-least-once/best-effort: a crash after provider acceptance before `markSent` can resend, and Resend has no typed idempotency-key option in the current client.
+- Secrets are env-only (`RESEND_API_KEY`, `EMAIL_FROM`, `CONTACT_EMAIL_TO`); no keys were printed or committed. `RESEND_API_KEY` is absent locally, in CI and in M8; actual delivery is **NOT VERIFIED**.
+- Added `scripts/test-resend.mjs`: dry-run by default, requires explicit env variables, refuses any recipient outside Resend test addresses (`delivered@resend.dev`, `bounced@resend.dev`, `complained@resend.dev`, `suppressed@resend.dev`, plus `+label` variants), never reads `.env.local`, never prints keys. Use `--send` only with a verified sender and a test address.
+
+### 8.6 Production deployment checklist
+
+See the full checklist in `docs/payment-reconciliation/TESTING_AND_OPERATIONS.md` (section `Production deployment checklist`). Blocking manual actions before production:
+
+1. Upgrade Next.js/React to patched releases and reach zero critical/high `npm audit` findings; rebuild and rerun CI.
+2. Register and verify both requested ADMIN accounts; run the admin role script dry-run then `--apply`; confirm role `ADMIN` and admin permissions.
+3. Verify a Resend sending domain (SPF/DKIM/DMARC), configure production env keys, run the safe test script with `--send` to a `@resend.dev` address and confirm delivery in the Resend dashboard.
+4. Approve and pass the M8 Test Mode workflow on the final code, then configure separate Live Stripe keys/webhook secret only after explicit production approval.
+5. Complete database backup/PITR, migration prechecks, `prisma migrate deploy`, Redis/managed worker setup, HTTPS/domain/DNS, monitoring/alerts and rollback plan. Do not run production migrations or deploy without explicit human approval.
+
+### 8.7 Final deliverables checklist status
+
+- [x] Security audit and fixes for critical/high code issues; residual critical/high dependency risk documented as blocker.
+- [x] Browser audit expanded and green (238/238) on disposable database.
+- [x] Both disposable ADMIN role/permission paths tested; real requested accounts documented as absent.
+- [x] Safe Resend test script and configuration instructions added; actual delivery not verified.
+- [x] Documentation updated; protected logos untouched.
+- [ ] Production readiness complete — **NOT READY FOR PRODUCTION** pending the manual actions above.

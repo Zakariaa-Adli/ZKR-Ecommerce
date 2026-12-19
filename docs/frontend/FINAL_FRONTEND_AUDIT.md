@@ -8,6 +8,8 @@
 
 **Verdict: `FRONTEND IMPROVED — SOME MANUAL CHECKS REMAIN`**
 
+> **Final hardening addendum (2026-12-19):** see section 11 below for the newer verified code commit `24192e7b1c432321ddaa8ced30e42abf472635a6`, axe-core scans in both themes, variant/review/order/ADMIN browser flows and remaining production blockers. Overall mission verdict: **`NOT READY FOR PRODUCTION`**.
+
 The audited customer and admin journeys build, typecheck, lint, pass the offline payment/security suites, and pass a new real-browser Playwright audit on a disposable production build. Key visual, responsive, accessibility and integration defects were fixed. Real hosted Stripe Checkout redirect/payment return states, real refund/order-state screens with fresh orders, variant/review data flows, and a complete manual WCAG/screen-reader review were not executed on this commit and remain manual checks.
 
 ---
@@ -147,3 +149,50 @@ Linux CI (authoritative, run `50475997427` on `653daba`):
 - Verified CI run: https://github.com/Zakariaa-Adli/ZKR-Ecommerce/actions/runs/50475997427 — completed / success.
 - Protected logo changes remain untouched and uncommitted.
 - Final verdict: `FRONTEND IMPROVED — SOME MANUAL CHECKS REMAIN`.
+
+---
+
+## 11. Final hardening addendum (2026-12-19)
+
+**Verified code commits:** `15bc944b58de68525a839d43de69f2d764e76eff` (security, dependency and audit expansion), `f817588e5a3ee51c81a02d8c1ab224dc01fe7b81` (axe and test fixes plus safe Resend script), `24192e7b1c432321ddaa8ced30e42abf472635a6` (account menu label fix).
+
+**Authoritative Linux CI run:** https://github.com/Zakariaa-Adli/ZKR-Ecommerce/actions/runs/50483823570 — **completed / success** on `24192e7`.
+
+### Verified in the browser audit on `24192e7`
+
+- Playwright browser audit: **238 checks passed, 0 failed** on a disposable PostgreSQL 16/Redis 7 production build. Artifacts: screenshots zip uploaded by the run (17,752,049 bytes).
+- axe-core (`axe.run`, WCAG A/AA tags) scans on desktop and mobile, both light and dark themes: home, products, product detail with variant, cart, checkout, account orders, admin dashboard and admin order detail. No axe violations reported on the final run after the fixes below. Contrast palette fixes were verified by these scans.
+- Customer flows: skip link, command palette labelled dialog with focus trap, Shift+Tab containment, Escape close and focus return to the desktop search trigger, open-redirect-safe login, catalog, regular product Add to Cart, variant product with approved review/rating, disabled out-of-stock variant, variant selection (`aria-pressed`, stock text, cart total `$2,769.80`), cart/checkout totals, checkout cancel page, track-order, account orders and detail states for unpaid/paid/partial/failed orders, unpaid-order cancellation, wishlist, settings, compare, forbidden admin redirect and API 401/403/400/415 checks.
+- Admin flows with two disposable `ADMIN` accounts: session role is `ADMIN` (not `SUPER_ADMIN`), no roles navigation, storefront chrome hidden, dashboard/orders/products/new product/customers pages, order status change (`CONFIRMED` to `PROCESSING`), refund form field labels, client zero-amount rejection, over-refund rejected with `409 EXCEEDS_REMAINING`, error toast shown and no refund history row created.
+- Mobile menu dialog focus trap/return, mobile/tablet layouts, horizontal overflow checks and broken-image checks across audited pages.
+- Seed audit fixtures remain test-only (`SEED_AUDIT_FIXTURES=true`, refused in production) and create two disposable `ADMIN` accounts, a variant product, an approved review and five state orders.
+
+### Accessibility and UI fixes found by this audit
+
+| Finding | Fix |
+|---|---|
+| `aria-prohibited-attr` on rating `div`s | Added `role="img"` to star-rating containers on home, product detail and review cards |
+| `label-content-name-mismatch` on search, cart/wishlist/compare badges and account menu | Desktop search trigger uses its visible text; badge counts are included in link names; account menu name includes visible avatar initials as plain words |
+| `svg-img-alt` on footer, contact and payment brand icons | Decorative brand icons marked `aria-hidden="true"`; payment icon wrappers use `role="img"` with names |
+| `list` on transient Sonner toast container | Toast container marked `role="presentation"`; live status remains on toast items |
+| Command palette did not return focus to its trigger | Navbar stores the trigger/active element and passes it to the dialog for focus return |
+| Disabled variant purchase button said `Out of Stock` | Disabled label stays `Add to Cart` while no option is selected; `Out of Stock` is used only for real stock exhaustion |
+| Intentional over-refund `409` counted as unexpected console error | Audit ignores only the explicitly expected `409` console status for that request |
+
+### Local and CI verification
+
+- Local: `npx tsc --noEmit` PASS, `npm run lint` PASS (no warnings/errors), offline suites **170/170** PASS (M1 11, M2 41, recovery 3, M3 12, M4 6, M5 10, M6 7, M7 10, security 65, Stripe offline 5).
+- Linux CI `50483823570` on `24192e7`: Prisma validate/generate, migrations, schema status and legacy rehearsal PASS; native PostgreSQL integration **8/8**; production build **48/48** static pages; offline suites **170/170**; TypeScript/lint PASS; real Redis integration **5/5**; Playwright frontend audit **238/238**.
+
+### Remaining limits on this commit
+
+- No real Stripe Checkout redirect, successful admin refund click or real refund webhook was run on `24192e7` inside the browser audit. Real Stripe Test Mode scenarios A–F last passed on `e4e3f34` (run `50469729551`). A fresh M8 Test Mode workflow run `50484468841` on `24192e7` is **waiting for manual environment approval**. Partial/full refund success was covered by M8 API/webhook tests and the admin/customer UI reflection, while this frontend audit covers refund form labels, client validation and the `409` server error path.
+- No actual Resend email delivery was tested because no `RESEND_API_KEY` is available locally or in CI/M8. The guarded `scripts/test-resend.mjs` is a dry-run-by-default tool restricted to `@resend.dev` test addresses.
+- The two requested real ADMIN accounts (`zr7791474@gmail.com`, `zakariaaadlii@gmail.com`) do not exist in the configured Neon database. No account was created and no password was invented. See the admin account setup section in `docs/payment-reconciliation/TESTING_AND_OPERATIONS.md`.
+- Lighthouse was not run. Manual screen-reader and cross-browser checks were not run. Automated axe checks do not replace a manual accessibility review.
+- `npm audit --omit=dev` still reports **1 critical** (`next`), **2 high** (nested `nanoid`, `postcss`) and **2 moderate** findings. Fixing the critical requires a major Next.js upgrade (`next@16.5.3`) outside this scope. `image/avif` was removed as a mitigation, but the residual critical/high findings remain a production blocker.
+- Local Windows host still cannot run native Prisma/build/browser checks because of Application Control; Linux CI is authoritative. Protected logo files remain untouched.
+
+### Overall verdict
+
+**`NOT READY FOR PRODUCTION`** until the critical/high dependency findings are resolved, both requested ADMIN accounts are created securely and assigned `ADMIN`, Resend delivery is verified with a real key/domain, and the M8 Test Mode run on the final code is approved and passes.
