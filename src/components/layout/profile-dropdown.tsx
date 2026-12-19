@@ -53,8 +53,8 @@ export function ProfileDropdown() {
           type="button"
           aria-label={
             user.name
-              ? `Account menu for ${user.name} (${initials})`
-              : `Account menu (${initials})`
+              ? `Account menu for ${user.name} ${initials}`
+              : `Account menu ${initials}`
           }
           className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         >
