@@ -7,7 +7,11 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { Loader2, Save } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { productAdminSchema, type ProductAdminInput } from '@/lib/validations';
+import {
+  productAdminSchema,
+  type ProductAdminFormInput,
+  type ProductAdminInput,
+} from '@/lib/validations';
 import { createProduct, updateProduct } from '@/services/admin-product.service';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -42,7 +46,7 @@ export function ProductForm({
     handleSubmit,
     control,
     formState: { errors },
-  } = useForm<ProductAdminInput>({
+  } = useForm<ProductAdminFormInput, unknown, ProductAdminInput>({
     resolver: zodResolver(productAdminSchema),
     defaultValues: {
       isActive: true,

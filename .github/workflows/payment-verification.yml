@@ -279,6 +279,7 @@ jobs:
           SEED_DEMO_USERS: 'true'
           SEED_DEMO_PASSWORD: AuditCustomer!2026
           SEED_RESET_CATALOG: 'true'
+          SEED_AUDIT_FIXTURES: 'true'
         run: npx prisma db seed
 
       - name: Build production application with disposable database
@@ -314,9 +315,11 @@ jobs:
           EMAIL_FROM: ZKR Test <test@example.invalid>
           AUDIT_BASE_URL: http://127.0.0.1:3000
           AUDIT_SCREENSHOT_DIR: ${{ runner.temp }}/frontend-audit
-          SEED_ADMIN_EMAIL: audit-admin@example.invalid
           SEED_ADMIN_PASSWORD: AuditAdmin!2026
           SEED_DEMO_PASSWORD: AuditCustomer!2026
+          AUDIT_ADMIN_EMAIL_ONE: audit-admin-one@example.invalid
+          AUDIT_ADMIN_EMAIL_TWO: audit-admin-two@example.invalid
+          AUDIT_ADMIN_PASSWORD: AuditAdmin!2026
         run: |
           set -euo pipefail
           npm run start -- -p 3000 > /tmp/zkr-next.log 2>&1 &

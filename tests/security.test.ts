@@ -38,6 +38,7 @@ import {
   pruneRateLimitStore,
 } from '../src/lib/rate-limit-core';
 import { getClientIp } from '../src/lib/request-ip';
+import { escapeHtml } from '../src/lib/email';
 import { validateEnv } from '../src/lib/env';
 import {
   canMarkOrderPaid,
@@ -235,6 +236,53 @@ test('managers can manage catalog and orders but not users', () => {
 test('admins can manage users but not roles', () => {
   assert.equal(hasPermission('ADMIN', 'users:manage'), true);
   assert.equal(hasPermission('ADMIN', 'roles:manage'), false);
+});
+
+test('admins can operate every admin module without role management', () => {
+  const adminPermissions = [
+    'admin:access',
+    'analytics:read',
+    'catalog:read',
+    'catalog:write',
+    'orders:read',
+    'orders:write',
+    'refunds:write',
+    'customers:read',
+    'users:manage',
+  ] as const;
+
+  assert.equal(canAccessAdmin('ADMIN'), true);
+  for (const permission of adminPermissions) {
+    assert.equal(hasPermission('ADMIN', permission), true, permission);
+  }
+  assert.equal(hasPermission('ADMIN', 'roles:manage'), false);
+});
+
+test('customers are denied every admin permission', () => {
+  const adminPermissions = [
+    'admin:access',
+    'analytics:read',
+    'catalog:read',
+    'catalog:write',
+    'orders:read',
+    'orders:write',
+    'refunds:write',
+    'customers:read',
+    'users:manage',
+    'roles:manage',
+  ] as const;
+
+  assert.equal(canAccessAdmin('CUSTOMER'), false);
+  for (const permission of adminPermissions) {
+    assert.equal(hasPermission('CUSTOMER', permission), false, permission);
+  }
+});
+
+test('email HTML escaping neutralizes markup in user-controlled values', () => {
+  assert.equal(
+    escapeHtml('<script>alert("x")</script> & \'quoted\''),
+    '&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &#39;quoted&#39;'
+  );
 });
 
 test('only super admins can manage roles', () => {

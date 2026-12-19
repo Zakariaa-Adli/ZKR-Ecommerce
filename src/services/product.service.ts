@@ -337,14 +337,15 @@ export async function getFeaturedProducts() {
     if (cached) return cached;
 
     const products = await prisma.product.findMany({
-      where: { isFeatured: true, isActive: true },
+      where: { isFeatured: true, isActive: true, deletedAt: null },
       take: 8,
       select: productCardSelect,
       orderBy: { createdAt: 'desc' },
     });
 
-    await cacheSet(cacheKey, products.map(toPlainProduct), 300);
-    return products;
+    const plain = products.map(toPlainProduct);
+    await cacheSet(cacheKey, plain, 300);
+    return plain;
   } catch (error) {
     console.error('getFeaturedProducts error:', error);
     return [];
@@ -358,14 +359,15 @@ export async function getNewArrivals() {
     if (cached) return cached;
 
     const products = await prisma.product.findMany({
-      where: { isNew: true, isActive: true },
+      where: { isNew: true, isActive: true, deletedAt: null },
       take: 8,
       select: productCardSelect,
       orderBy: { createdAt: 'desc' },
     });
 
-    await cacheSet(cacheKey, products.map(toPlainProduct), 300);
-    return products;
+    const plain = products.map(toPlainProduct);
+    await cacheSet(cacheKey, plain, 300);
+    return plain;
   } catch (error) {
     console.error('getNewArrivals error:', error);
     return [];
@@ -379,14 +381,15 @@ export async function getBestSellers() {
     if (cached) return cached;
 
     const products = await prisma.product.findMany({
-      where: { isBestSeller: true, isActive: true },
+      where: { isBestSeller: true, isActive: true, deletedAt: null },
       take: 8,
       select: productCardSelect,
       orderBy: { createdAt: 'desc' },
     });
 
-    await cacheSet(cacheKey, products.map(toPlainProduct), 300);
-    return products;
+    const plain = products.map(toPlainProduct);
+    await cacheSet(cacheKey, plain, 300);
+    return plain;
   } catch (error) {
     console.error('getBestSellers error:', error);
     return [];

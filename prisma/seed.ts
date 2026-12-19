@@ -397,6 +397,407 @@ async function main() {
   }
 
   console.log('✅ Pages ready');
+
+  // Disposable browser-audit fixtures. Never enabled by default; the whole
+  // seed refuses to run in production. These rows exist only for the CI
+  // Playwright audit and never represent real customers, payments or emails.
+  if (process.env.SEED_AUDIT_FIXTURES === 'true') {
+    const auditAdminPassword = process.env.SEED_ADMIN_PASSWORD;
+    if (!auditAdminPassword) {
+      throw new Error(
+        'SEED_ADMIN_PASSWORD is required when SEED_AUDIT_FIXTURES=true.'
+      );
+    }
+
+    const auditCustomer = await prisma.user.findUnique({
+      where: { email: 'customer@zkrstore.com' },
+    });
+    if (!auditCustomer) {
+      throw new Error(
+        'SEED_AUDIT_FIXTURES=true requires the seeded customer account.'
+      );
+    }
+
+    const auditAdminHash = await bcrypt.hash(auditAdminPassword, 12);
+    for (const email of [
+      'audit-admin-one@example.invalid',
+      'audit-admin-two@example.invalid',
+    ]) {
+      await prisma.user.upsert({
+        where: { email },
+        update: {
+          role: 'ADMIN',
+          status: 'active',
+          deletedAt: null,
+          emailVerified: new Date(),
+        },
+        create: {
+          email,
+          name: email === 'audit-admin-one@example.invalid' ? 'Audit Admin One' : 'Audit Admin Two',
+          firstName: 'Audit',
+          lastName: email === 'audit-admin-one@example.invalid' ? 'One' : 'Two',
+          password: auditAdminHash,
+          role: 'ADMIN',
+          emailVerified: new Date(),
+        },
+      });
+    }
+
+    const auditCategory = categoryBySlug.get('electronics');
+    const auditBrand = brandBySlug.get('nike') ?? null;
+    const auditProduct = await prisma.product.findUnique({
+      where: { slug: 'iphone-15-pro-max' },
+    });
+    if (!auditCategory || !auditProduct) {
+      throw new Error('Audit fixture base category/product is missing.');
+    }
+
+    const variantProduct = await prisma.product.upsert({
+      where: { slug: 'audit-variant-sneaker' },
+      update: { isActive: true, deletedAt: null },
+      create: {
+        name: 'Audit Variant Sneaker',
+        slug: 'audit-variant-sneaker',
+        sku: 'AUDIT-VAR-SNEAKER',
+        description: 'Disposable audit product with selectable variants.',
+        shortDescription: 'Variant selection test product',
+        price: 120,
+        compareAtPrice: 140,
+        stock: 0,
+        categoryId: auditCategory.id,
+        brandId: auditBrand?.id ?? null,
+        isActive: true,
+        isFeatured: false,
+        isNew: false,
+        isBestSeller: false,
+        images: {
+          create: [
+            {
+              url: '/products/nike-airmax.jpg',
+              position: 0,
+              alt: 'Audit Variant Sneaker',
+            },
+          ],
+        },
+        variants: {
+          create: [
+            {
+              name: 'Size 9',
+              sku: 'AUDIT-VAR-SNEAKER-9',
+              price: 120,
+              stock: 5,
+              attributes: { size: '9' },
+            },
+            {
+              name: 'Size 10',
+              sku: 'AUDIT-VAR-SNEAKER-10',
+              price: 125,
+              stock: 0,
+              attributes: { size: '10' },
+            },
+          ],
+        },
+      },
+    });
+
+    await prisma.review.upsert({
+      where: {
+        userId_productId: {
+          userId: auditCustomer.id,
+          productId: variantProduct.id,
+        },
+      },
+      update: {
+        content: 'Comfortable audit sneaker with reliable sizing.',
+        rating: 5,
+        isApproved: true,
+        isVerified: true,
+      },
+      create: {
+        userId: auditCustomer.id,
+        productId: variantProduct.id,
+        content: 'Comfortable audit sneaker with reliable sizing.',
+        rating: 5,
+        isApproved: true,
+        isVerified: true,
+      },
+    });
+
+    await prisma.rating.upsert({
+      where: {
+        userId_productId: {
+          userId: auditCustomer.id,
+          productId: variantProduct.id,
+        },
+      },
+      update: { value: 5 },
+      create: {
+        userId: auditCustomer.id,
+        productId: variantProduct.id,
+        value: 5,
+      },
+    });
+
+    const shippingAddress = {
+      fullName: 'Audit Customer',
+      address: '1 Audit Street',
+      city: 'Testville',
+      postalCode: '10001',
+      phone: '555-0100',
+    };
+
+    const ensureAuditOrder = async (data: any) => {
+      const existing = await prisma.order.findUnique({
+        where: { orderNumber: data.orderNumber },
+      });
+      if (existing) return existing;
+      return prisma.order.create({ data });
+    };
+
+    // Unpaid order with a live reservation, used for customer cancellation.
+    const unpaidOrder = await prisma.order.findUnique({
+      where: { orderNumber: 'AUDIT-UNPAID-0001' },
+    });
+    if (!unpaidOrder) {
+      await prisma.$transaction(async (tx: any) => {
+        await tx.product.update({
+          where: { id: auditProduct.id },
+          data: { stock: { decrement: 1 } },
+        });
+        const created = await tx.order.create({
+          data: {
+            orderNumber: 'AUDIT-UNPAID-0001',
+            userId: auditCustomer.id,
+            status: 'PENDING',
+            paymentStatus: 'PENDING',
+            paymentMethod: 'card',
+            subtotal: 1199,
+            tax: 119.9,
+            shipping: 0,
+            total: 1318.9,
+            shippingAddress,
+            items: {
+              create: [
+                {
+                  productId: auditProduct.id,
+                  name: auditProduct.name,
+                  sku: auditProduct.sku,
+                  quantity: 1,
+                  price: 1199,
+                  total: 1199,
+                },
+              ],
+            },
+            paymentAttempts: {
+              create: [
+                {
+                  userId: auditCustomer.id,
+                  idempotencyKey: 'audit-unpaid-0001',
+                  amountMinor: 131890,
+                  currency: 'USD',
+                  status: 'OPEN',
+                  stripeSessionId: 'cs_test_audit_unpaid_0001',
+                  expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+                },
+              ],
+            },
+          },
+        });
+        const item = await tx.orderItem.findFirstOrThrow({
+          where: { orderId: created.id },
+        });
+        await tx.inventoryReservation.create({
+          data: {
+            orderId: created.id,
+            orderItemId: item.id,
+            productId: auditProduct.id,
+            quantity: 1,
+            status: 'RESERVED',
+          },
+        });
+      });
+    }
+
+    // Paid order for admin fulfillment status + refund validation checks.
+    await ensureAuditOrder({
+      orderNumber: 'AUDIT-PAID-0001',
+      userId: auditCustomer.id,
+      status: 'CONFIRMED',
+      paymentStatus: 'PAID',
+      paymentMethod: 'card',
+      paymentId: 'pi_audit_paid_0001',
+      subtotal: 250,
+      tax: 0,
+      shipping: 0,
+      total: 250,
+      paidAt: new Date(),
+      shippingAddress,
+      items: {
+        create: [
+          {
+            productId: auditProduct.id,
+            name: auditProduct.name,
+            sku: auditProduct.sku,
+            quantity: 1,
+            price: 250,
+            total: 250,
+          },
+        ],
+      },
+      paymentAttempts: {
+        create: [
+          {
+            userId: auditCustomer.id,
+            idempotencyKey: 'audit-paid-0001',
+            amountMinor: 25000,
+            currency: 'USD',
+            status: 'PAID',
+            stripePaymentIntentId: 'pi_audit_paid_0001',
+          },
+        ],
+      },
+    });
+
+    // Partially refunded order for refund history display.
+    await ensureAuditOrder({
+      orderNumber: 'AUDIT-PARTIAL-0001',
+      userId: auditCustomer.id,
+      status: 'CONFIRMED',
+      paymentStatus: 'PARTIALLY_REFUNDED',
+      paymentMethod: 'card',
+      paymentId: 'pi_audit_partial_0001',
+      subtotal: 100,
+      tax: 10,
+      shipping: 0,
+      total: 110,
+      amountRefundedMinor: 5000,
+      paidAt: new Date(),
+      shippingAddress,
+      items: {
+        create: [
+          {
+            productId: variantProduct.id,
+            name: variantProduct.name,
+            sku: variantProduct.sku,
+            quantity: 1,
+            price: 100,
+            total: 100,
+          },
+        ],
+      },
+      paymentAttempts: {
+        create: [
+          {
+            userId: auditCustomer.id,
+            idempotencyKey: 'audit-partial-0001',
+            amountMinor: 11000,
+            currency: 'USD',
+            status: 'PAID',
+            stripePaymentIntentId: 'pi_audit_partial_0001',
+          },
+        ],
+      },
+      refunds: {
+        create: [
+          {
+            paymentIntentId: 'pi_audit_partial_0001',
+            idempotencyKey: 'audit-refund-idem-0001',
+            stripeRefundId: 're_audit_partial_0001',
+            amountMinor: 5000,
+            currency: 'USD',
+            status: 'SUCCEEDED',
+            reason: 'Audit partial refund',
+            refundedAt: new Date(),
+          },
+        ],
+      },
+    });
+
+    // Needs-review order.
+    await ensureAuditOrder({
+      orderNumber: 'AUDIT-REVIEW-0001',
+      userId: auditCustomer.id,
+      status: 'PENDING',
+      paymentStatus: 'PENDING',
+      paymentMethod: 'card',
+      subtotal: 50,
+      tax: 0,
+      shipping: 0,
+      total: 50,
+      needsReview: true,
+      needsReviewReason: 'Audit fixture: payment requires manual review',
+      shippingAddress,
+      items: {
+        create: [
+          {
+            productId: auditProduct.id,
+            name: auditProduct.name,
+            sku: auditProduct.sku,
+            quantity: 1,
+            price: 50,
+            total: 50,
+          },
+        ],
+      },
+      paymentAttempts: {
+        create: [
+          {
+            userId: auditCustomer.id,
+            idempotencyKey: 'audit-review-0001',
+            amountMinor: 5000,
+            currency: 'USD',
+            status: 'OPEN',
+            stripeSessionId: 'cs_test_audit_review_0001',
+            needsReview: true,
+            needsReviewReason: 'Audit fixture: payment requires manual review',
+            expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+          },
+        ],
+      },
+    });
+
+    // Failed payment order.
+    await ensureAuditOrder({
+      orderNumber: 'AUDIT-FAILED-0001',
+      userId: auditCustomer.id,
+      status: 'FAILED',
+      paymentStatus: 'FAILED',
+      paymentMethod: 'card',
+      subtotal: 75,
+      tax: 0,
+      shipping: 0,
+      total: 75,
+      shippingAddress,
+      items: {
+        create: [
+          {
+            productId: auditProduct.id,
+            name: auditProduct.name,
+            sku: auditProduct.sku,
+            quantity: 1,
+            price: 75,
+            total: 75,
+          },
+        ],
+      },
+      paymentAttempts: {
+        create: [
+          {
+            userId: auditCustomer.id,
+            idempotencyKey: 'audit-failed-0001',
+            amountMinor: 7500,
+            currency: 'USD',
+            status: 'FAILED',
+            failureCode: 'card_declined',
+            lastError: 'Your card was declined.',
+          },
+        ],
+      },
+    });
+
+    console.log('✅ Audit fixtures ready (disposable database only).');
+  }
+
   console.log('🎉 Seeding complete!');
 }
 

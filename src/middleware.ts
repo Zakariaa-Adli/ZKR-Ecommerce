@@ -44,18 +44,28 @@ function authSecret() {
   return process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET;
 }
 
+async function readSessionToken(request: NextRequest) {
+  const secret = authSecret();
+
+  // Without a secret NextAuth cannot verify a session. Let pages render so
+  // the misconfiguration is visible instead of throwing in middleware.
+  if (!secret) return null;
+
+  try {
+    return await getToken({ req: request, secret });
+  } catch {
+    // A malformed token/header must behave like a signed-out request, not a
+    // 500 response.
+    return null;
+  }
+}
+
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   // Auth pages are public, but a signed-in user should not see them.
   if (pathname === '/login' || pathname === '/register') {
-    const secret = authSecret();
-
-    // Without a secret NextAuth cannot verify a session. Let the page render
-    // so the misconfiguration is visible instead of throwing in middleware.
-    if (!secret) return NextResponse.next();
-
-    const token = await getToken({ req: request, secret });
+    const token = await readSessionToken(request);
 
     if (token && !token.invalid) {
       const redirectPath = canAccessAdmin(token.role) ? '/admin' : '/account';
@@ -69,7 +79,7 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  const token = await getToken({ req: request, secret: authSecret() });
+  const token = await readSessionToken(request);
   const authenticated = token && !token.invalid ? token : null;
 
   // Admin protection

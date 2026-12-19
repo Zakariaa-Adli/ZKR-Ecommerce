@@ -27,7 +27,8 @@ export const productAdminSchema = z.object({
   isBestSeller: z.boolean().default(false),
 });
 
-export type ProductAdminInput = z.infer<typeof productAdminSchema>;
+export type ProductAdminInput = z.output<typeof productAdminSchema>;
+export type ProductAdminFormInput = z.input<typeof productAdminSchema>;
 
 export const updateProfileSchema = z.object({
   firstName: z.string().min(1, 'First name is required'),

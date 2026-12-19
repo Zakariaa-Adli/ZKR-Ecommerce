@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
 
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.errors[0]?.message || 'Invalid password' },
+        { error: parsed.error.issues[0]?.message || 'Invalid password' },
         { status: 400 }
       );
     }

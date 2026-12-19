@@ -4,7 +4,11 @@ import type {
   OutboxRecord,
   PaymentOutboxRepository,
 } from './payment-outbox';
-import { sendOrderConfirmationEmail, sendEmail } from './email';
+import {
+  sendOrderConfirmationEmail,
+  sendRefundNotificationEmail,
+  sendEmail,
+} from './email';
 import { buildConfirmationEmail } from './payment-outbox';
 
 type PrismaLike = typeof prismaClient;
@@ -196,13 +200,11 @@ export async function sendOutboxMessage(
         : 'your order';
     const fullRefund = message.payload?.fullRefund === true;
     return normalizeEmailResult(
-      await sendEmail({
-        to: message.recipientEmail,
-        subject: fullRefund
-          ? `Refund completed for order ${orderNumber}`
-          : `Partial refund processed for order ${orderNumber}`,
-        html: `<p>We processed a ${fullRefund ? 'full' : 'partial'} refund for order ${orderNumber}. Please check your account orders for details.</p>`,
-      })
+      await sendRefundNotificationEmail(
+        message.recipientEmail,
+        orderNumber,
+        fullRefund
+      )
     );
   }
 

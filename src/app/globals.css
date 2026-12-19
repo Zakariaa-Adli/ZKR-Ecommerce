@@ -71,13 +71,13 @@ body {
     --accent: 355 72% 48%;          /* #D3222F Crimson — discounts & active wishlist */
     --accent-foreground: 0 0% 100%;
 
-    --warm: 36 88% 50%;             /* #F0980F Amber Gold — ratings & accents */
-    --warm-foreground: 216 28% 12%;
+    --warm: 32 85% 32%;             /* #97560C Accessible Amber — ratings & accents */
+    --warm-foreground: 0 0% 100%;
 
     --destructive: 0 76% 48%;
     --destructive-foreground: 0 0% 100%;
 
-    --success: 152 60% 34%;
+    --success: 152 65% 28%;
     --success-foreground: 0 0% 100%;
 
     --warning: 38 92% 45%;
@@ -101,8 +101,8 @@ body {
     --popover: 215 26% 11%;
     --popover-foreground: 40 14% 96%;
 
-    --primary: 203 65% 46%;         /* #2984BD Accessible Navy on dark */
-    --primary-foreground: 0 0% 100%;
+    --primary: 203 78% 60%;         /* #49ACE9 Accessible blue on dark */
+    --primary-foreground: 216 28% 12%;
 
     --secondary: 215 24% 14%;       /* #1B232E */
     --secondary-foreground: 214 14% 84%;
@@ -110,24 +110,24 @@ body {
     --muted: 215 24% 14%;
     --muted-foreground: 214 14% 66%;/* #9BA7B4 */
 
-    --accent: 355 76% 56%;
-    --accent-foreground: 0 0% 100%;
+    --accent: 355 90% 68%;
+    --accent-foreground: 216 28% 12%;
 
     --warm: 38 92% 58%;
     --warm-foreground: 216 28% 12%;
 
-    --destructive: 0 72% 54%;
-    --destructive-foreground: 0 0% 100%;
+    --destructive: 0 85% 70%;
+    --destructive-foreground: 216 28% 12%;
 
-    --success: 152 56% 42%;
-    --success-foreground: 0 0% 100%;
+    --success: 152 55% 56%;
+    --success-foreground: 216 28% 12%;
 
     --warning: 38 92% 52%;
     --warning-foreground: 216 28% 12%;
 
     --border: 215 20% 18%;          /* #252E3B */
     --input: 215 20% 22%;
-    --ring: 203 72% 56%;
+    --ring: 203 78% 60%;
 
     --radius: 0.75rem;
   }

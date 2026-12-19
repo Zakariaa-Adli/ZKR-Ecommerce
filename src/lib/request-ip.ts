@@ -29,3 +29,15 @@ export function getClientIp(headers: HeaderMap | null | undefined): string {
 
   return candidate || 'unknown';
 }
+
+export function getClientIpFromHeaders(headers: Headers): string {
+  const forwarded = headers.get('x-forwarded-for');
+  const direct =
+    headers.get('x-real-ip') ??
+    headers.get('cf-connecting-ip') ??
+    headers.get('x-vercel-forwarded-for');
+
+  const candidate = forwarded?.split(',')[0]?.trim() || direct?.trim();
+
+  return candidate || 'unknown';
+}

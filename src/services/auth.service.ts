@@ -269,7 +269,7 @@ export async function resetPassword(token: string, newPassword: string) {
       return {
         success: false,
         error:
-          parsedPassword.error.errors[0]?.message || 'Invalid new password',
+          parsedPassword.error.issues[0]?.message || 'Invalid new password',
       };
     }
 
