@@ -321,15 +321,15 @@ async function main() {
       );
       await mobilePage.waitForTimeout(700);
       check(
-        (await dialog.getByRole('link', { name: /Products/i }).count()) > 0,
-        '[mobile] open menu shows navigation links'
+        (await dialog.getByRole('button', { name: 'Products', exact: true }).count()) > 0,
+        '[mobile] open menu shows navigation options'
       );
       await mobilePage.screenshot({
         path: path.join(SHOT_DIR, 'mobile-menu-open.png'),
         fullPage: false,
       });
       await mobilePage.keyboard.press('Escape');
-      await mobilePage.waitForTimeout(400);
+      await dialog.waitFor({ state: 'hidden', timeout: 3000 }).catch(() => {});
       check(
         !(await dialog.isVisible().catch(() => false)),
         '[mobile] Escape closes the menu dialog'
