@@ -475,15 +475,6 @@ jobs:
           kill -0 "$(cat "$state/app.pid")" 2>/dev/null || { echo "Application stopped during E2E execution."; exit 1; }
           echo "Real Stripe Test Mode E2E scenarios A-F passed against the running application and Stripe CLI listener."
 
-      - name: Upload hosted Checkout failure screenshot
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: m8-checkout-failure-screenshot
-          path: /tmp/m8-checkout-failure.png
-          if-no-files-found: ignore
-          retention-days: 1
-
       - name: Stop background process groups and remove temporary secrets
         if: always()
         run: |
