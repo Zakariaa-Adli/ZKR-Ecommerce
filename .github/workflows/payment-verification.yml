@@ -341,4 +341,4 @@ jobs:
         with:
           name: frontend-audit-screenshots
           path: ${{ runner.temp }}/frontend-audit
-          if-no-files-found: warning
+          if-no-files-found: warn

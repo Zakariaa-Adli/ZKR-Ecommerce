@@ -91,9 +91,9 @@ async function inspectPage(page, label, name) {
 
 async function login(page, email, password, redirectPath) {
   await goto(page, 'auth', `/login?redirect=${encodeURIComponent(redirectPath)}`);
-  await page.getByLabel('Email', { exact: true }).fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.locator('form button[type="submit"]').click();
+  await page.locator('#login-email').fill(email);
+  await page.locator('#login-password').fill(password);
+  await page.locator('main form button[type="submit"]').click();
   await page
     .waitForURL(
       (url) => {
@@ -187,7 +187,7 @@ async function main() {
       'Postal code',
     ]) {
       check(
-        (await page.getByLabel(label, { exact: true }).count()) === 1,
+        (await page.locator('main').getByLabel(label, { exact: true }).count()) === 1,
         `[desktop] checkout field is labelled: ${label}`
       );
     }
@@ -210,15 +210,15 @@ async function main() {
 
     await goto(page, 'desktop', '/track-order');
     check(
-      (await page.getByLabel('Order Number', { exact: true }).count()) === 1 &&
-        (await page.getByLabel('Email', { exact: true }).count()) === 1,
+      (await page.locator('main').getByLabel('Order Number', { exact: true }).count()) === 1 &&
+        (await page.locator('main').getByLabel('Email', { exact: true }).count()) === 1,
       '[desktop] track order form fields are labelled'
     );
     await inspectPage(page, 'desktop', 'track-order-desktop');
 
     await goto(page, 'desktop', '/account/orders');
     check(
-      (await page.getByRole('heading', { name: /order history/i }).count()) > 0,
+      (await page.getByRole('heading', { name: /^My Orders$/i }).count()) > 0,
       '[desktop] account orders page renders heading'
     );
     await inspectPage(page, 'desktop', 'account-orders-desktop');
@@ -228,8 +228,8 @@ async function main() {
 
     await goto(page, 'desktop', '/account/settings');
     check(
-      (await page.getByLabel('First Name', { exact: true }).count()) === 1 &&
-        (await page.getByLabel('Current Password', { exact: true }).count()) === 1,
+      (await page.locator('main').getByLabel('First Name', { exact: true }).count()) === 1 &&
+        (await page.locator('main').getByLabel('Current Password', { exact: true }).count()) === 1,
       '[desktop] account settings fields are labelled'
     );
     await inspectPage(page, 'desktop', 'account-settings-desktop');
@@ -280,9 +280,9 @@ async function main() {
 
     await goto(adminPage, 'admin', '/admin/products/new');
     check(
-      (await adminPage.getByLabel('Product Name', { exact: true }).count()) === 1 &&
-        (await adminPage.getByLabel('Image URL', { exact: true }).count()) === 1 &&
-        (await adminPage.getByLabel('Category', { exact: true }).count()) === 1,
+      (await adminPage.locator('main').getByLabel('Product Name', { exact: true }).count()) === 1 &&
+        (await adminPage.locator('main').getByLabel('Image URL', { exact: true }).count()) === 1 &&
+        (await adminPage.locator('main').getByLabel('Category', { exact: true }).count()) === 1,
       '[admin] product form fields are labelled'
     );
     const adminState = await adminContext.storageState();
