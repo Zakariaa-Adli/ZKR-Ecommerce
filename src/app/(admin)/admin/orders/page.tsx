@@ -35,6 +35,15 @@ export default async function AdminOrdersPage({
     page,
   });
 
+  const query = searchParams.q?.trim();
+  const filterHref = (status?: string) => {
+    const params = new URLSearchParams();
+    if (query) params.set('q', query);
+    if (status) params.set('status', status);
+    const qs = params.toString();
+    return qs ? `/admin/orders?${qs}` : '/admin/orders';
+  };
+
   return (
     <div className="space-y-6">
       <div>
@@ -42,8 +51,8 @@ export default async function AdminOrdersPage({
         <p className="text-muted-foreground">{total} total orders</p>
       </div>
 
-      <div className="flex flex-col sm:flex-row gap-3">
-        <form className="relative max-w-sm flex-1">
+      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-start gap-3">
+        <form className="relative w-full sm:w-72 lg:w-80 shrink-0">
           <button type="submit" className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" aria-label="Search">
             <Search className="w-4 h-4" />
           </button>
@@ -58,9 +67,9 @@ export default async function AdminOrdersPage({
           />
         </form>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 sm:min-w-0 sm:flex-1">
           <Link
-            href="/admin/orders"
+            href={filterHref()}
             className={`text-xs font-medium px-3 py-1.5 rounded-full border transition-colors ${
               !searchParams.status
                 ? 'bg-primary text-primary-foreground border-primary'
@@ -72,7 +81,7 @@ export default async function AdminOrdersPage({
           {STATUS_OPTIONS.map((status) => (
             <Link
               key={status}
-              href={`/admin/orders?status=${status}`}
+              href={filterHref(status)}
               className={`text-xs font-medium px-3 py-1.5 rounded-full border transition-colors ${
                 searchParams.status === status
                   ? 'bg-primary text-primary-foreground border-primary'

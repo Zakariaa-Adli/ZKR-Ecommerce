@@ -69,19 +69,27 @@ async function inspectPage(page, label, name) {
       .filter((img) => img.complete && img.naturalWidth === 0)
       .map((img) => img.currentSrc || img.src)
   );
-  check(
-    brokenImages.length === 0,
-    `[${label}] ${name} has broken images: ${brokenImages.join(', ')}`
-  );
+  if (brokenImages.length > 0) {
+    failures.push(
+      `[${label}] ${name} has broken images: ${brokenImages.join(', ')}`
+    );
+  } else {
+    checks.push(`[${label}] ${name} has no broken images`);
+  }
 
   const overflow = await page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,
     innerWidth: window.innerWidth,
   }));
-  check(
-    overflow.scrollWidth <= overflow.innerWidth + 2,
-    `[${label}] ${name} overflows horizontally (${overflow.scrollWidth}px > ${overflow.innerWidth}px)`
-  );
+  if (overflow.scrollWidth > overflow.innerWidth + 2) {
+    failures.push(
+      `[${label}] ${name} overflows horizontally (${overflow.scrollWidth}px > ${overflow.innerWidth}px)`
+    );
+  } else {
+    checks.push(
+      `[${label}] ${name} fits horizontally (${overflow.scrollWidth}px <= ${overflow.innerWidth}px)`
+    );
+  }
 
   await page.screenshot({
     path: path.join(SHOT_DIR, `${name}.png`),
@@ -310,6 +318,11 @@ async function main() {
       check(
         await mobilePage.evaluate(() => document.body.style.overflow === 'hidden'),
         '[mobile] open menu locks background scroll'
+      );
+      await mobilePage.waitForTimeout(700);
+      check(
+        (await dialog.getByRole('link', { name: /Products/i }).count()) > 0,
+        '[mobile] open menu shows navigation links'
       );
       await mobilePage.screenshot({
         path: path.join(SHOT_DIR, 'mobile-menu-open.png'),
