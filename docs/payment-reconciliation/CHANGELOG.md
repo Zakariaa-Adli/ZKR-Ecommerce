@@ -2,6 +2,14 @@
 
 > Final status (2026-12-19): M8 real Stripe Test Mode E2E scenarios A–F passed. Any earlier section labels such as PREPARED — NOT EXECUTED or BLOCKED are historical snapshots from earlier dates and are superseded by the 2026-12-19 entries below.
 
+## 2026-12-19 — Final frontend quality audit and polish
+
+- Baseline `d283f33`; frontend commits `a5977ec`, `a797419`, `f7bd326`, `653daba` pushed to `origin/master` (fast-forward). Detailed report: `docs/frontend/FINAL_FRONTEND_AUDIT.md`.
+- Fixed admin storefront-chrome leakage via `SiteShell`; product detail crash/mismatch by selecting approved reviews; public product/search server-action and API payloads (explicit public fields, plain numbers, no `cost`/Decimal leakage); missing `/placeholder.*` image fallbacks; variant quick-add/nested card button; fake footer newsletter; mobile menu/profile accessibility; checkout hydration, labels, autocomplete, free-shipping text and `needs_review` handling; success-page processing refresh via `router.refresh()` only; cancel-page actions; safe track-order DTO/payment badge; account order pagination; admin payment/review indicators, labelled search and preserved filters; tablet admin-orders search layout; labelled auth/account/admin-product forms; login redirect sanitization; cart/compare loading states; product-filter UX/a11y; hero keyboard/reduced-motion/variants; admin skip link.
+- Added `tests/frontend-audit.mjs` and `frontend-browser-audit` CI job with disposable PostgreSQL/Redis, seed data, production build, Playwright Chromium checks, and 27 screenshots reviewed (desktop/tablet/mobile, customer/admin). Browser audit passed **111 checks** with 0 broken images and 0 document-level horizontal overflow.
+- Latest `Payment Verification` run https://github.com/Zakariaa-Adli/ZKR-Ecommerce/actions/runs/50475997427 — **completed / success** on `653daba`: build 48/48, DB 8/8, Redis 5/5, offline 167/167, Playwright 111/111, TypeScript/lint PASS. Local Windows tsc/lint/offline 167/167 PASS; local native build/browser blocked by host policy.
+- Frontend verdict: **FRONTEND IMPROVED — SOME MANUAL CHECKS REMAIN** (real hosted Stripe redirect/payment states not rerun on this UI commit; variant/review/real-order detail flows, automated a11y/contrast, full keyboard/screen-reader and cross-browser checks manual). Protected logos untouched.
+
 ## 2026-12-19 — M8 real Stripe Test Mode E2E passed; frontend integration and final verification
 
 - Frontend/backend integration fixes in `da1d2f2`: shared server-policy cart totals helper (10% tax; free shipping only strictly above $10,000 minor units, otherwise $10,000 minor units), checkout body/content-type/address validation, webhook expected-livemode forwarding, success page mode/livemode guard and partial-refund title, authorized `POST /api/admin/refunds` route and admin `RefundControl` UI, admin/customer order visibility and unpaid-order cancel UI, payment/refund badges, and M2 tests updated to 41.

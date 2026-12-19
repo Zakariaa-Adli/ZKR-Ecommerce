@@ -49,7 +49,7 @@ Production migration, deployment, live-mode payments and real email delivery wer
 - Customer order list/detail show order status, payment status, review notice, items, refunds, shipping address and totals; unpaid pending orders expose the real cancel server action.
 - Admin order detail includes payment/refund/review visibility, refund history, payment attempts/transitions, restricted fulfillment transitions, and `RefundControl` posting to the authorized refund endpoint.
 - M8 verified the success page, customer order page paid state, unpaid-order cancel via browser/server action, customer/admin review visibility, customer/admin refunded state and protected refund endpoint behavior through real SSR/Playwright interactions.
-- Not verified: full manual visual/accessibility review of every page and responsive size.
+- Not verified in the M8 mission: full manual visual/accessibility review of every page and responsive size. A follow-up independent frontend audit, fixes, Playwright browser checks and screenshot review are recorded in `docs/frontend/FINAL_FRONTEND_AUDIT.md` (verdict: `FRONTEND IMPROVED — SOME MANUAL CHECKS REMAIN`).
 
 ### 3.3 Independent findings F-01 through F-15
 

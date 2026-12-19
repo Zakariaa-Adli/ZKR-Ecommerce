@@ -619,3 +619,41 @@ Establish a supported Linux verification environment, run native Prisma + Postgr
 - **M8 clean workflow** run https://github.com/Zakariaa-Adli/ZKR-Ecommerce/actions/runs/50469729551 on `e4e3f340d08a09714fb4d6864d32be7d9314c01b` after removing the temporary artifact upload: **completed / success**, including DB 8/8, Redis 5/5, offline 5/5 and E2E 1/1 scenarios A–F.
 - **Payment Verification** run https://github.com/Zakariaa-Adli/ZKR-Ecommerce/actions/runs/50313404280 on `d84089e4c7bbc62cd2275ee482d71e022ed7287a`: **completed / success**. Prisma validate/generate, 9 migrations, legacy rehearsal PASS, DB 8/8, build 48/48, offline 167 passed (M1 11, M2 41, recovery 3, M3 12, M4 6, M5 10, M6 7, M7 10, `npm test` 62, Stripe offline 5), real Redis 5/5, TypeScript/lint, 0 failed, 0 skipped.
 - Final verdict for mission scope: **COMPLETE — ALL REQUIRED TESTS PASSED**. Production migration/deployment and live-mode payments remain unperformed and require separate authorization.
+
+## 2026-12-19 — Final frontend quality audit and polish
+
+### Objective and constraints
+
+- Independently audit and polish latest frontend at baseline `d283f33fb9792897d68fb3f431048d8ead6de2ba`, preserve branding/user changes, fix genuine UX/accessibility/contract bugs with minimal maintainable changes, verify customer/admin journeys, and add real-browser verification without production credentials or protected logo edits.
+
+### Root causes and fixes
+
+- Admin UI was rendered inside storefront Navbar/Footer/ScrollProgress: added `SiteShell` to hide storefront chrome under `/admin` and simplified root layout.
+- `ReviewsSection` received `Rating` rows missing `content`/`rating`/`user` and could crash when data existed: product service now selects approved reviews with reviewer name; product page passes reviews/typed count; empty/stars/accessibility fixed.
+- Public product server actions returned Prisma `Decimal`/internal fields and `/api/products/search` returned full product rows: added explicit public selects and plain-number mapping; safe search API select.
+- Missing `/placeholder.jpg` and `/placeholder.png`: gallery/detail/hero fallback to existing `/og-image.jpg`.
+- Card/hero quick-add bypassed variants and card eye action nested a link inside button: variant products show “Choose options” to detail; icon links use `asChild`; variant buttons expose `aria-pressed`; mobile icon actions use 44px icon-size buttons.
+- Footer newsletter faked success: replaced with mailto subscription link.
+- Mobile menu lacked dialog/scroll-lock/Escape/focus behavior; profile trigger was not a button: fixed dialog semantics, focus close button, Escape, scroll restore; profile dropdown button + focus ring.
+- Checkout SSR empty flash and unlabeled fields: hydration skeleton, IDs/labels/autocomplete/error IDs/`aria-invalid`, “Free” shipping, explicit `needs_review` navigation; success page refreshes server state while neutral processing; cancel page actions match cleared cart.
+- Track-order action returned full Prisma order/Decimal: public DTO + labelled inputs + payment badge. Account orders gained `?page=` pagination.
+- Admin orders lacked payment/review indicators and labelled search; filter links dropped active search; **tablet screenshot exposed search collapsing to icon width** from `flex-1` form without basis: added badges/labels, preserved query params, wrapping toolbar with explicit search width. Admin skip link/main id and admin search labels added.
+- Login redirect accepted external URL: sanitize to internal `startsWith('/') && !startsWith('//')`; login/account profile/password/admin product form labels, error associations, autocomplete and password-toggle accessibility added.
+- Cart/compare hydration blanks replaced with skeleton status; product filters debounce-by-Enter/blur search, labelled price inputs, featured/new active state/clear-all; admin/products/customers search labels.
+- Hero carousel arrow keys scoped to focusable container, pauses on focus/hover, respects reduced motion, variants route to detail.
+
+### Browser audit and CI
+
+- Added `tests/frontend-audit.mjs` and `frontend-browser-audit` job in `.github/workflows/payment-verification.yml`: disposable PostgreSQL 16 + Redis 7, 9 migrations, seed with disposable admin/customer, production build on `127.0.0.1:3000` with dummy Stripe test keys, Playwright Chromium across desktop/tablet/mobile customer/admin journeys, screenshots artifact.
+- First audit run `50474176580` failed selector matching footer mail link named “Email”; fixed by scoping login fill to IDs in `a797419`. Run `50474576262` passed 110 checks; screenshot review exposed tablet admin-orders collapsed search fixed in `f7bd326`. Run `50475421827` passed 109/111 checks and exposed assertion mistakes (mobile menu controls are buttons; Framer exit animation needed a wait), fixed in `653daba`. Final run `50475997427` — **completed / success** — Playwright **111 checks passed, 0 failed**; Linux build 48/48 pages, native DB 8/8, Redis 5/5, offline 167/167, TypeScript/lint PASS.
+- Local Windows verification: `npx tsc --noEmit` PASS, `npm run lint` PASS, offline suites 167/167 PASS; local production build/browser not run due host Application Control/no disposable services.
+- 27 screenshots reviewed across key desktop/tablet/mobile customer/admin screens; no broken images or document horizontal overflow in assertions.
+
+### Commits and delivery
+
+- `a5977ec32a6e1d603526025b8a51a0050a8c814f` — `Harden storefront and admin frontend flows`.
+- `a7974197b814bd532ce815796247e5834be56661` — `Fix Playwright audit selectors and artifact input`.
+- `f7bd3265f7a9696426962ab3e2ba2042dfb9e05e` — `Fix tablet admin orders search layout and audit assertions`.
+- `653daba9d0851f227ba0e9803b0be7f2b9f02777` — `Fix mobile menu assertions in Playwright audit` (mobile menu renders navigation controls as buttons, not links; wait for Framer exit animation before checking Escape close).
+- Documentation-only follow-up adds `docs/frontend/FINAL_FRONTEND_AUDIT.md` and updates existing docs. All pushed to `origin/master` fast-forward; protected logo changes untouched.
+- Frontend verdict: **FRONTEND IMPROVED — SOME MANUAL CHECKS REMAIN** (real hosted Stripe redirect/payment states on latest UI, variant/review/real-order detail flows, automated a11y/contrast, full keyboard/screen-reader and cross-browser checks remain manual).

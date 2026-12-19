@@ -8,6 +8,14 @@
 - Production migration, deployment and live-mode payments are **not performed** and remain outside this verification scope.
 - Protected user files `public/logo.png` (`D`) and `public/ZKR-Monochrome White.jpg` (`??`) remain untouched and uncommitted.
 
+## Frontend quality audit (2026-12-19)
+
+- Independent frontend audit baseline: `d283f33fb9792897d68fb3f431048d8ead6de2ba`; verified frontend code commit: `653daba9d0851f227ba0e9803b0be7f2b9f02777`. Detailed report: `docs/frontend/FINAL_FRONTEND_AUDIT.md`.
+- Fixed genuine frontend defects while preserving branding: admin no longer renders inside storefront chrome; product detail reviews use approved reviews instead of rating rows that crashed; public product/search payloads return public fields and plain numbers; missing image fallbacks fixed; product/hhero variants route to options instead of base-product quick add; footer newsletter is an honest mailto link; mobile menu/profile keyboard and dialog accessibility; checkout hydration/labels/autocomplete/free shipping/`needs_review` handling; success processing auto-refresh via server refresh only; cancel page matches cleared cart; track-order safe DTO and payment badge; account order pagination; admin payment/review indicators, labelled searches and preserved filters; tablet admin-orders search layout; labelled auth/account/admin-product forms; login internal-redirect sanitization; cart/compare loading states; product filter UX/accessibility; admin skip link.
+- Browser verification added: `tests/frontend-audit.mjs` and a `frontend-browser-audit` job in `.github/workflows/payment-verification.yml` (disposable PostgreSQL 16/Redis 7, migrations, seed, production build, Playwright Chromium on loopback, screenshots artifact). 27 screenshots reviewed across desktop/tablet/mobile and customer/admin; the tablet screenshot exposed and confirmed the admin-orders search fix.
+- Latest Linux CI `Payment Verification` run https://github.com/Zakariaa-Adli/ZKR-Ecommerce/actions/runs/50475997427 — **completed / success** on `653daba`: production build 48/48 pages, native DB 8/8, Redis 5/5, legacy rehearsal, offline 167/167 (M1 11, M2 41, recovery 3, M3 12, M4 6, M5 10, M6 7, M7 10, security 62, Stripe offline 5), TypeScript/lint, and Playwright browser audit **111 checks passed, 0 failed**.
+- Frontend verdict: **FRONTEND IMPROVED — SOME MANUAL CHECKS REMAIN**. Real hosted Stripe payment/refund browser states were not rerun on this UI commit (M8 real Stripe E2E passed previously on `e4e3f34`); variant/review/order-detail data flows, automated axe/contrast, full keyboard/screen-reader and cross-browser checks remain manual. Protected logos untouched.
+
 ## Git
 
 - Branch: `master`; remote: `origin` = `https://github.com/Zakariaa-Adli/ZKR-Ecommerce.git`.
