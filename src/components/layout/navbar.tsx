@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { ZkrMark } from '@/components/brand/zkr-mark';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Search, ShoppingCart, Menu, Heart, Sun, Moon, Scale } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { useSession } from 'next-auth/react';
@@ -36,6 +36,8 @@ export function Navbar() {
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isCommandOpen, setIsCommandOpen] = useState(false);
+  const closeMobileMenu = useCallback(() => setIsMobileMenuOpen(false), []);
+  const closeCommandPalette = useCallback(() => setIsCommandOpen(false), []);
 
   const cartItemsCount = useCartItemsCount();
   const wishlistCount = useWishlistCount();
@@ -224,6 +226,8 @@ export function Navbar() {
                 className="lg:hidden h-9 w-9"
                 onClick={() => setIsMobileMenuOpen(true)}
                 aria-label="Open menu"
+                aria-expanded={isMobileMenuOpen}
+                aria-controls="mobile-navigation"
               >
                 <Menu className="w-[18px] h-[18px]" />
               </Button>
@@ -232,15 +236,9 @@ export function Navbar() {
         </div>
       </header>
 
-      <MobileMenu
-        isOpen={isMobileMenuOpen}
-        onClose={() => setIsMobileMenuOpen(false)}
-      />
+      <MobileMenu isOpen={isMobileMenuOpen} onClose={closeMobileMenu} />
 
-      <CommandPalette
-        isOpen={isCommandOpen}
-        onClose={() => setIsCommandOpen(false)}
-      />
+      <CommandPalette isOpen={isCommandOpen} onClose={closeCommandPalette} />
     </>
   );
 }

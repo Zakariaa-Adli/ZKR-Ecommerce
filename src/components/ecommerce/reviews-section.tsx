@@ -12,29 +12,34 @@ type Props = {
 export function ReviewsSection({ reviews, avgRating, totalRatings }: Props) {
   return (
     <section>
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex items-center justify-between flex-wrap gap-3 mb-6">
         <h2 className="text-2xl font-bold">Customer Reviews</h2>
-        <div className="flex items-center gap-2">
-          <div className="flex gap-0.5">
-            {Array.from({ length: 5 }).map((_, i) => (
-              <Star
-                key={i}
-                className={`w-5 h-5 ${
-                  i < Math.round(avgRating) ? 'fill-yellow-400 text-yellow-400' : 'text-muted'
-                }`}
-              />
-            ))}
+        {totalRatings > 0 && (
+          <div className="flex items-center gap-2">
+            <div className="flex gap-0.5" aria-hidden="true">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <Star
+                  key={i}
+                  className={`w-5 h-5 ${
+                    i < Math.round(avgRating)
+                      ? 'fill-warm text-warm'
+                      : 'text-muted-foreground/30'
+                  }`}
+                />
+              ))}
+            </div>
+            <span className="text-sm text-muted-foreground">
+              {avgRating.toFixed(1)} ({totalRatings}{' '}
+              {totalRatings === 1 ? 'review' : 'reviews'})
+            </span>
           </div>
-          <span className="text-sm text-muted-foreground">
-            {avgRating.toFixed(1)} ({totalRatings} reviews)
-          </span>
-        </div>
+        )}
       </div>
 
       {reviews.length === 0 ? (
         <Card>
           <CardContent className="py-8 text-center text-muted-foreground">
-            No reviews yet. Be the first to review!
+            No customer reviews yet.
           </CardContent>
         </Card>
       ) : (
@@ -44,15 +49,22 @@ export function ReviewsSection({ reviews, avgRating, totalRatings }: Props) {
               <CardContent className="pt-6">
                 <div className="flex items-start justify-between mb-2">
                   <div>
-                    <p className="font-medium">{review.user.name || 'Anonymous'}</p>
+                    <p className="font-medium">
+                      {review.user?.name || 'Anonymous'}
+                    </p>
                     <p className="text-xs text-muted-foreground">{formatDate(review.createdAt)}</p>
                   </div>
-                  <div className="flex gap-0.5">
+                  <div
+                    className="flex gap-0.5"
+                    aria-label={`${review.rating} out of 5 stars`}
+                  >
                     {Array.from({ length: 5 }).map((_, i) => (
                       <Star
                         key={i}
                         className={`w-4 h-4 ${
-                          i < review.rating ? 'fill-yellow-400 text-yellow-400' : 'text-muted'
+                          i < review.rating
+                            ? 'fill-warm text-warm'
+                            : 'text-muted-foreground/30'
                         }`}
                       />
                     ))}

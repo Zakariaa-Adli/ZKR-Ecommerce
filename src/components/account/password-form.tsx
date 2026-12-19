@@ -54,30 +54,66 @@ export function PasswordForm() {
       <CardContent>
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <div className="space-y-1.5">
-            <Label>Current Password</Label>
+            <Label htmlFor="current-password">Current Password</Label>
             <div className="relative">
               <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-              <Input className="pl-10" type={type} {...register('currentPassword')} />
+              <Input
+                id="current-password"
+                className="pl-10"
+                type={type}
+                autoComplete="current-password"
+                aria-invalid={!!errors.currentPassword}
+                aria-describedby={errors.currentPassword ? 'current-password-error' : undefined}
+                {...register('currentPassword')}
+              />
             </div>
-            {errors.currentPassword && <p className="text-xs text-accent">{errors.currentPassword.message}</p>}
+            {errors.currentPassword && (
+              <p id="current-password-error" role="alert" className="text-xs text-accent">
+                {errors.currentPassword.message}
+              </p>
+            )}
           </div>
 
           <div className="grid sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              <Label>New Password</Label>
+              <Label htmlFor="new-password">New Password</Label>
               <div className="relative">
                 <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                <Input className="pl-10" type={type} {...register('newPassword')} />
+                <Input
+                  id="new-password"
+                  className="pl-10"
+                  type={type}
+                  autoComplete="new-password"
+                  aria-invalid={!!errors.newPassword}
+                  aria-describedby={errors.newPassword ? 'new-password-error' : undefined}
+                  {...register('newPassword')}
+                />
               </div>
-              {errors.newPassword && <p className="text-xs text-accent">{errors.newPassword.message}</p>}
+              {errors.newPassword && (
+                <p id="new-password-error" role="alert" className="text-xs text-accent">
+                  {errors.newPassword.message}
+                </p>
+              )}
             </div>
             <div className="space-y-1.5">
-              <Label>Confirm New Password</Label>
+              <Label htmlFor="confirm-new-password">Confirm New Password</Label>
               <div className="relative">
                 <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                <Input className="pl-10" type={type} {...register('confirmNewPassword')} />
+                <Input
+                  id="confirm-new-password"
+                  className="pl-10"
+                  type={type}
+                  autoComplete="new-password"
+                  aria-invalid={!!errors.confirmNewPassword}
+                  aria-describedby={errors.confirmNewPassword ? 'confirm-new-password-error' : undefined}
+                  {...register('confirmNewPassword')}
+                />
               </div>
-              {errors.confirmNewPassword && <p className="text-xs text-accent">{errors.confirmNewPassword.message}</p>}
+              {errors.confirmNewPassword && (
+                <p id="confirm-new-password-error" role="alert" className="text-xs text-accent">
+                  {errors.confirmNewPassword.message}
+                </p>
+              )}
             </div>
           </div>
 

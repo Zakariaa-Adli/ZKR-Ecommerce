@@ -6,6 +6,7 @@ import { formatPrice } from '@/lib/utils';
 import { Card, CardContent } from '@/components/ui/card';
 import { Pagination } from '@/components/ui/pagination';
 import { OrderStatusBadge } from '@/components/ecommerce/order-status-badge';
+import { PaymentStatusBadge } from '@/components/ecommerce/payment-status-badge';
 
 export const metadata = {
   title: 'Orders — Admin — ZKR E-Commerce',
@@ -50,6 +51,7 @@ export default async function AdminOrdersPage({
           <input
             type="text"
             name="q"
+            aria-label="Search orders by order number or customer"
             defaultValue={searchParams.q}
             placeholder="Search by order # or customer..."
             className="w-full h-10 pl-10 pr-3 rounded-xl border border-input bg-background text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -107,6 +109,12 @@ export default async function AdminOrdersPage({
                   <div className="flex items-center gap-2 flex-wrap">
                     <p className="font-medium text-foreground">#{order.orderNumber}</p>
                     <OrderStatusBadge status={order.status} />
+                    <PaymentStatusBadge status={order.paymentStatus} />
+                    {order.needsReview && (
+                      <span className="text-xs font-medium text-accent">
+                        Needs review
+                      </span>
+                    )}
                   </div>
                   <p className="text-sm text-muted-foreground mt-0.5 truncate">
                     {order.user?.name || order.user?.email} · {order._count.items} items ·{' '}

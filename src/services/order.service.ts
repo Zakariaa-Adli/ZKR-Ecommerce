@@ -49,10 +49,16 @@ export async function getOrders(page = 1, limit = 10) {
 export async function trackOrderPublic(orderNumber: string, email: string) {
   const order = await prisma.order.findUnique({
     where: { orderNumber },
-    include: {
+    select: {
+      orderNumber: true,
+      status: true,
+      paymentStatus: true,
+      trackingNumber: true,
+      createdAt: true,
+      total: true,
       user: { select: { email: true } },
       items: {
-        include: { product: { include: { images: { take: 1 } } } },
+        select: { id: true, name: true, quantity: true, total: true },
       },
     },
   });
@@ -61,7 +67,22 @@ export async function trackOrderPublic(orderNumber: string, email: string) {
     throw new AppError('No matching order found for that order number and email.', 404);
   }
 
-  return order;
+  // Return only public order fields as plain values so the client never
+  // receives internal fields (user id, cost, internal ids) or Decimal objects.
+  return {
+    orderNumber: order.orderNumber,
+    status: order.status as string,
+    paymentStatus: order.paymentStatus as string,
+    trackingNumber: order.trackingNumber,
+    createdAt: order.createdAt,
+    total: Number(order.total),
+    items: order.items.map((item) => ({
+      id: item.id,
+      name: item.name,
+      quantity: item.quantity,
+      total: Number(item.total),
+    })),
+  };
 }
 
 export async function getOrder(orderNumber: string) {

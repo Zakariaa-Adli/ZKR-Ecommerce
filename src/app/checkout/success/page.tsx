@@ -8,6 +8,7 @@ import { retrieveCheckoutSession } from '@/lib/stripe';
 import { getCheckoutSuccessView } from '@/lib/order-policy';
 import { expectedStripeLivemodeWithConfig } from '@/lib/payment-verification';
 import { Button } from '@/components/ui/button';
+import { SuccessAutoRefresh } from '@/components/checkout/success-auto-refresh';
 
 /**
  * Checkout success page.
@@ -80,6 +81,7 @@ export default async function CheckoutSuccessPage({
       <div className="absolute top-1/3 left-1/2 -translate-x-1/2 h-[300px] w-[400px] rounded-full bg-primary/[0.06] blur-[100px] pointer-events-none" />
 
       <div className="relative text-center max-w-md">
+        {!confirmed && !notConfirmed && viewerId && <SuccessAutoRefresh />}
         <div className="mx-auto w-16 h-16 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center mb-5">
           {confirmed ? (
             <CheckCircle2 className="w-8 h-8 text-primary" />

@@ -31,6 +31,67 @@ type ProductResult = {
   };
 };
 
+/**
+ * Explicit public product fields. Internal values such as cost and weight must
+ * never be sent to client components or client-callable server actions, and
+ * Decimal values are converted to plain numbers before they cross that
+ * boundary.
+ */
+const publicProductSelect = {
+  id: true,
+  name: true,
+  slug: true,
+  sku: true,
+  description: true,
+  shortDescription: true,
+  price: true,
+  compareAtPrice: true,
+  stock: true,
+  isActive: true,
+  isFeatured: true,
+  isBestSeller: true,
+  isNew: true,
+  createdAt: true,
+  categoryId: true,
+  images: {
+    orderBy: { position: 'asc' as const },
+    take: 1,
+    select: { id: true, url: true, alt: true },
+  },
+  category: { select: { id: true, name: true, slug: true } },
+  brand: { select: { id: true, name: true, slug: true } },
+  variants: {
+    select: { id: true, name: true, price: true, stock: true, sku: true },
+  },
+  _count: { select: { reviews: true, ratings: true } },
+} as const;
+
+const productCardSelect = {
+  ...publicProductSelect,
+  ratings: { select: { value: true } },
+} as const;
+
+function toPlainProduct(product: any) {
+  const ratings: Array<{ value: number }> = product.ratings ?? [];
+  const { ratings: _ratings, ...rest } = product;
+
+  return {
+    ...rest,
+    price: Number(product.price),
+    compareAtPrice:
+      product.compareAtPrice == null ? null : Number(product.compareAtPrice),
+    variants: (product.variants ?? []).map((variant: any) => ({
+      ...variant,
+      price: Number(variant.price),
+    })),
+    averageRating:
+      ratings.length > 0
+        ? ratings.reduce((sum, rating) => sum + rating.value, 0) /
+          ratings.length
+        : 0,
+  };
+}
+
 export async function getProducts(filters: ProductFilters = {}): Promise<ProductResult> {
   try {
     const cacheKey = `products:${JSON.stringify(filters)}`;
@@ -99,23 +160,13 @@ export async function getProducts(filters: ProductFilters = {}): Promise<Product
         orderBy,
         skip: (page - 1) * limit,
         take: limit,
-        include: {
-          category: true,
-          brand: true,
-          images: {
-            orderBy: { position: 'asc' },
-            take: 1,
-          },
-          _count: {
-            select: { reviews: true, ratings: true },
-          },
-        },
+        select: productCardSelect,
       }),
       prisma.product.count({ where }),
     ]);
 
     const result: ProductResult = {
-      products,
+      products: products.map(toPlainProduct),
       pagination: {
         page,
         limit,
@@ -148,13 +199,31 @@ export async function getProductBySlug(slug: string) {
 
     const product = await prisma.product.findFirst({
       where: { slug, isActive: true, deletedAt: null },
-      include: {
-        category: true,
-        brand: true,
-        images: { orderBy: { position: 'asc' } },
-        variants: true,
+      select: {
+        ...publicProductSelect,
+        images: {
+          orderBy: { position: 'asc' },
+          select: { id: true, url: true, alt: true },
+        },
+        variants: {
+          orderBy: { name: 'asc' },
+          select: { id: true, name: true, price: true, stock: true, sku: true },
+        },
         ratings: {
           orderBy: { createdAt: 'desc' },
+          select: { id: true, value: true },
+        },
+        reviews: {
+          where: { isApproved: true },
+          orderBy: { createdAt: 'desc' },
+          select: {
+            id: true,
+            content: true,
+            rating: true,
+            isVerified: true,
+            createdAt: true,
+            user: { select: { name: true } },
+          },
         },
       },
     });
@@ -175,28 +244,57 @@ export async function getProductBySlug(slug: string) {
         name: true,
         slug: true,
         price: true,
+        compareAtPrice: true,
+        stock: true,
+        isNew: true,
+        isFeatured: true,
         images: {
           orderBy: { position: 'asc' },
           take: 1,
           select: { url: true },
         },
+        variants: { select: { id: true, name: true, price: true, stock: true } },
+        ratings: { select: { value: true } },
+        _count: { select: { reviews: true, ratings: true } },
       },
     });
 
     const ratings = product.ratings || [];
     const avgRating =
       ratings.length > 0
-        ? ratings.reduce(
-            (sum: number, r: any) =>
-              sum + Number(r.value ?? r.rating ?? 0),
-            0
-          ) / ratings.length
+        ? ratings.reduce((sum: number, r: any) => sum + Number(r.value ?? 0), 0) /
+          ratings.length
         : 0;
 
     const result = {
       ...product,
+      price: Number(product.price),
+      compareAtPrice:
+        product.compareAtPrice == null ? null : Number(product.compareAtPrice),
+      variants: product.variants.map((variant) => ({
+        ...variant,
+        price: Number(variant.price),
+      })),
+      ratings: ratings.map((rating) => ({
+        id: rating.id,
+        value: rating.value,
+      })),
       avgRating,
-      related,
+      related: related.map((item) => ({
+        ...item,
+        price: Number(item.price),
+        compareAtPrice:
+          item.compareAtPrice == null ? null : Number(item.compareAtPrice),
+        variants: item.variants.map((variant) => ({
+          ...variant,
+          price: Number(variant.price),
+        })),
+        averageRating:
+          item.ratings.length > 0
+            ? item.ratings.reduce((sum, rating) => sum + rating.value, 0) /
+              item.ratings.length
+            : 0,
+      })),
     };
 
     await cacheSet(cacheKey, result, 300);
@@ -222,16 +320,10 @@ export async function getRecommendedProducts(excludeIds: string[] = [], limit = 
       },
       take: limit,
       orderBy: [{ isBestSeller: 'desc' }, { isFeatured: 'desc' }, { createdAt: 'desc' }],
-      include: {
-        images: {
-          orderBy: { position: 'asc' },
-          take: 1,
-        },
-        category: true,
-      },
+      select: productCardSelect,
     });
 
-    return products;
+    return products.map(toPlainProduct);
   } catch (error) {
     console.error('getRecommendedProducts error:', error);
     return [];
@@ -247,16 +339,11 @@ export async function getFeaturedProducts() {
     const products = await prisma.product.findMany({
       where: { isFeatured: true, isActive: true },
       take: 8,
-      include: {
-        images: {
-          orderBy: { position: 'asc' },
-          take: 1,
-        },
-      },
+      select: productCardSelect,
       orderBy: { createdAt: 'desc' },
     });
 
-    await cacheSet(cacheKey, products, 300);
+    await cacheSet(cacheKey, products.map(toPlainProduct), 300);
     return products;
   } catch (error) {
     console.error('getFeaturedProducts error:', error);
@@ -273,16 +360,11 @@ export async function getNewArrivals() {
     const products = await prisma.product.findMany({
       where: { isNew: true, isActive: true },
       take: 8,
-      include: {
-        images: {
-          orderBy: { position: 'asc' },
-          take: 1,
-        },
-      },
+      select: productCardSelect,
       orderBy: { createdAt: 'desc' },
     });
 
-    await cacheSet(cacheKey, products, 300);
+    await cacheSet(cacheKey, products.map(toPlainProduct), 300);
     return products;
   } catch (error) {
     console.error('getNewArrivals error:', error);
@@ -299,16 +381,11 @@ export async function getBestSellers() {
     const products = await prisma.product.findMany({
       where: { isBestSeller: true, isActive: true },
       take: 8,
-      include: {
-        images: {
-          orderBy: { position: 'asc' },
-          take: 1,
-        },
-      },
+      select: productCardSelect,
       orderBy: { createdAt: 'desc' },
     });
 
-    await cacheSet(cacheKey, products, 300);
+    await cacheSet(cacheKey, products.map(toPlainProduct), 300);
     return products;
   } catch (error) {
     console.error('getBestSellers error:', error);

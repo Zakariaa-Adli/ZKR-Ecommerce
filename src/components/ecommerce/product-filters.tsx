@@ -20,12 +20,15 @@ export function ProductFilters({ categories = [], brands = [] }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
 
+  const [search, setSearch] = useState(searchParams.get('search') || '');
   const [minPrice, setMinPrice] = useState(searchParams.get('minPrice') || '');
   const [maxPrice, setMaxPrice] = useState(searchParams.get('maxPrice') || '');
 
   const activeCategory = searchParams.get('category') || '';
   const activeBrand = searchParams.get('brand') || '';
   const onSale = searchParams.get('sale') === 'true';
+  const featured = searchParams.get('featured') === 'true';
+  const isNew = searchParams.get('new') === 'true';
 
   const updateFilter = (key: string, value: string) => {
     const params = new URLSearchParams(searchParams.toString());
@@ -56,7 +59,9 @@ export function ProductFilters({ categories = [], brands = [] }: Props) {
     !!activeBrand ||
     !!searchParams.get('minPrice') ||
     !!searchParams.get('maxPrice') ||
-    onSale;
+    onSale ||
+    featured ||
+    isNew;
 
   return (
     <Card>
@@ -71,9 +76,17 @@ export function ProductFilters({ categories = [], brands = [] }: Props) {
           <Input
             id="filter-search"
             className="mt-1.5"
+            type="search"
             placeholder="Search catalog"
-            defaultValue={searchParams.get('search') || ''}
-            onChange={(e) => updateFilter('search', e.target.value)}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            onBlur={() => updateFilter('search', search)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                updateFilter('search', search);
+              }
+            }}
           />
         </div>
 
@@ -151,6 +164,7 @@ export function ProductFilters({ categories = [], brands = [] }: Props) {
             <Input
               type="number"
               min={0}
+              aria-label="Minimum price"
               placeholder="Min"
               value={minPrice}
               onChange={(e) => setMinPrice(e.target.value)}
@@ -161,6 +175,7 @@ export function ProductFilters({ categories = [], brands = [] }: Props) {
             <Input
               type="number"
               min={0}
+              aria-label="Maximum price"
               placeholder="Max"
               value={maxPrice}
               onChange={(e) => setMaxPrice(e.target.value)}
@@ -175,11 +190,18 @@ export function ProductFilters({ categories = [], brands = [] }: Props) {
           <span className="text-foreground/90">On sale</span>
         </label>
 
+        {(featured || isNew) && (
+          <p className="rounded-lg bg-secondary/60 px-3 py-2 text-xs text-muted-foreground">
+            Showing {featured ? 'featured' : 'new'} products only.
+          </p>
+        )}
+
         {hasActiveFilters && (
           <Button
             variant="outline"
             className="w-full"
             onClick={() => {
+              setSearch('');
               setMinPrice('');
               setMaxPrice('');
               router.push('/products');

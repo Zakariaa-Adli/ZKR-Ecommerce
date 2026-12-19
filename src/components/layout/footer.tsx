@@ -136,7 +136,7 @@ export function Footer() {
           ))}
         </div>
 
-        {/* Newsletter */}
+                  {/* Product dispatches */}
         <div className="mt-12 rounded-xl border border-border bg-secondary/50 p-6 md:p-8">
           <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
             <div>
@@ -144,27 +144,17 @@ export function Footer() {
                 Product dispatches
               </h3>
               <p className="text-sm text-muted-foreground">
-                Restocks and new catalog additions, sent occasionally.
+                Restocks and new catalog additions, sent occasionally. Email us
+                to join the list.
               </p>
             </div>
 
-            <form
-              className="flex flex-col sm:flex-row w-full md:w-auto gap-2.5"
-              onSubmit={(e) => e.preventDefault()}
-            >
-              <label htmlFor="footer-newsletter" className="sr-only">
-                Email address
-              </label>
-              <input
-                id="footer-newsletter"
-                type="email"
-                placeholder="you@example.com"
-                className="w-full sm:w-64 min-w-0 px-3.5 h-10 rounded-lg bg-background border border-input text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
-              />
-              <Button type="submit" className="w-full sm:w-auto sm:shrink-0">
-                Subscribe
-              </Button>
-            </form>
+            <Button asChild className="w-full sm:w-auto shrink-0">
+              <a href="mailto:zr7791474@gmail.com?subject=Product%20dispatches%20subscription&body=Hello%20Zakaria%2C%0A%0APlease%20add%20me%20to%20the%20product%20dispatches%20list.">
+                <Mail className="w-4 h-4" />
+                Email to subscribe
+              </a>
+            </Button>
           </div>
         </div>
 

@@ -32,14 +32,34 @@ export async function GET(req: NextRequest) {
       ],
     },
     take: 8,
-    include: {
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      price: true,
+      compareAtPrice: true,
+      stock: true,
       images: {
         orderBy: { position: 'asc' },
         take: 1,
+        select: { url: true },
       },
-      category: true,
+      category: { select: { name: true, slug: true } },
     },
   });
 
-  return NextResponse.json({ products });
+  // Public search results only: no cost or internal fields, plain numbers.
+  return NextResponse.json({
+    products: products.map((product) => ({
+      id: product.id,
+      name: product.name,
+      slug: product.slug,
+      price: Number(product.price),
+      compareAtPrice:
+        product.compareAtPrice != null ? Number(product.compareAtPrice) : null,
+      stock: product.stock,
+      images: product.images,
+      category: product.category,
+    })),
+  });
 }

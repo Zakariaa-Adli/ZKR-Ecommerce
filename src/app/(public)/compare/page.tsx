@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { Scale, Star, Trash2, X } from 'lucide-react';
@@ -14,6 +14,25 @@ export default function ComparePage() {
   const items = useCompareStore((state) => state.items);
   const removeItem = useCompareStore((state) => state.removeItem);
   const clear = useCompareStore((state) => state.clear);
+  const [hydrated, setHydrated] = useState(false);
+
+  useEffect(() => {
+    setHydrated(true);
+  }, []);
+
+  if (!hydrated) {
+    return (
+      <div
+        className="container mx-auto px-4 py-10 md:py-14"
+        aria-busy="true"
+      >
+        <div className="h-9 w-56 rounded-lg bg-muted animate-pulse mb-2" />
+        <div className="h-4 w-32 rounded bg-muted animate-pulse mb-8" />
+        <div className="h-72 rounded-xl border border-border bg-card animate-pulse" />
+        <span className="sr-only">Loading comparison...</span>
+      </div>
+    );
+  }
 
   if (items.length === 0) {
     return (

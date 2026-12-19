@@ -53,27 +53,53 @@ export function ProfileForm({
       <CardContent>
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <div className="space-y-1.5">
-            <Label>Email</Label>
-            <Input value={email} disabled />
+            <Label htmlFor="profile-email">Email</Label>
+            <Input id="profile-email" value={email} disabled />
             <p className="text-xs text-muted-foreground">Your email is used to sign in and can&apos;t be changed here.</p>
           </div>
 
           <div className="grid sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              <Label>First Name</Label>
-              <Input {...register('firstName')} />
-              {errors.firstName && <p className="text-xs text-accent">{errors.firstName.message}</p>}
+              <Label htmlFor="profile-firstName">First Name</Label>
+              <Input
+                id="profile-firstName"
+                autoComplete="given-name"
+                aria-invalid={!!errors.firstName}
+                aria-describedby={errors.firstName ? 'profile-firstName-error' : undefined}
+                {...register('firstName')}
+              />
+              {errors.firstName && (
+                <p id="profile-firstName-error" role="alert" className="text-xs text-accent">
+                  {errors.firstName.message}
+                </p>
+              )}
             </div>
             <div className="space-y-1.5">
-              <Label>Last Name</Label>
-              <Input {...register('lastName')} />
-              {errors.lastName && <p className="text-xs text-accent">{errors.lastName.message}</p>}
+              <Label htmlFor="profile-lastName">Last Name</Label>
+              <Input
+                id="profile-lastName"
+                autoComplete="family-name"
+                aria-invalid={!!errors.lastName}
+                aria-describedby={errors.lastName ? 'profile-lastName-error' : undefined}
+                {...register('lastName')}
+              />
+              {errors.lastName && (
+                <p id="profile-lastName-error" role="alert" className="text-xs text-accent">
+                  {errors.lastName.message}
+                </p>
+              )}
             </div>
           </div>
 
           <div className="space-y-1.5">
-            <Label>Phone</Label>
-            <Input {...register('phone')} placeholder="+1 (555) 000-0000" />
+            <Label htmlFor="profile-phone">Phone</Label>
+            <Input
+              id="profile-phone"
+              type="tel"
+              autoComplete="tel"
+              {...register('phone')}
+              placeholder="+1 (555) 000-0000"
+            />
           </div>
 
           <Button type="submit" disabled={loading}>

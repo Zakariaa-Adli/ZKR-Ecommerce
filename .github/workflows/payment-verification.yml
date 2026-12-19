@@ -205,3 +205,140 @@ jobs:
         env:
           REDIS_INTEGRATION_URL: redis://127.0.0.1:6379/0
         run: npm run test:redis:integration
+
+  frontend-browser-audit:
+    name: Playwright frontend audit on disposable database
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://postgres:zkr_ci_local_only@127.0.0.1:5432/zkr_ci
+      DIRECT_URL: postgresql://postgres:zkr_ci_local_only@127.0.0.1:5432/zkr_ci
+      REDIS_URL: redis://127.0.0.1:6379/0
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: zkr_ci_local_only
+          POSTGRES_DB: zkr_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d zkr_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies from lockfile
+        run: npm ci
+
+      - name: Verify disposable local service targets
+        run: |
+          set -euo pipefail
+          case "${DATABASE_URL:-}" in
+            postgresql://postgres:*@127.0.0.1:5432/zkr_ci) ;;
+            *) echo "Rejected database target: expected local disposable zkr_ci"; exit 1 ;;
+          esac
+          case "${REDIS_URL:-}" in
+            redis://127.0.0.1:6379/0) ;;
+            *) echo "Rejected Redis target: expected disposable local Redis"; exit 1 ;;
+          esac
+          echo "Verified disposable PostgreSQL (127.0.0.1:5432/zkr_ci) and Redis (127.0.0.1:6379/0)."
+
+      - name: Validate, generate and migrate disposable database
+        run: |
+          set -euo pipefail
+          npx prisma validate
+          npx prisma generate
+          npx prisma migrate deploy
+
+      - name: Seed disposable demo catalog and accounts
+        env:
+          NODE_ENV: development
+          SEED_ADMIN_EMAIL: audit-admin@example.invalid
+          SEED_ADMIN_PASSWORD: AuditAdmin!2026
+          SEED_DEMO_USERS: 'true'
+          SEED_DEMO_PASSWORD: AuditCustomer!2026
+          SEED_RESET_CATALOG: 'true'
+        run: npx prisma db seed
+
+      - name: Build production application with disposable database
+        env:
+          NODE_ENV: production
+          NEXTAUTH_URL: http://127.0.0.1:3000
+          NEXT_PUBLIC_APP_URL: http://127.0.0.1:3000
+          NEXT_PUBLIC_APP_NAME: ZKR
+          AUTH_SECRET: frontend-audit-ci-secret-0123456789abcdef
+          NEXTAUTH_SECRET: frontend-audit-ci-secret-0123456789abcdef
+          STRIPE_EXPECTED_MODE: test
+          STRIPE_SECRET_KEY: sk_test_ci_dummy
+          NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: pk_test_ci_dummy
+          STRIPE_WEBHOOK_SECRET: whsec_ci_dummy
+          EMAIL_FROM: ZKR Test <test@example.invalid>
+        run: npm run build
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Start app and run Playwright frontend audit
+        env:
+          NODE_ENV: production
+          NEXTAUTH_URL: http://127.0.0.1:3000
+          NEXT_PUBLIC_APP_URL: http://127.0.0.1:3000
+          NEXT_PUBLIC_APP_NAME: ZKR
+          AUTH_SECRET: frontend-audit-ci-secret-0123456789abcdef
+          NEXTAUTH_SECRET: frontend-audit-ci-secret-0123456789abcdef
+          STRIPE_EXPECTED_MODE: test
+          STRIPE_SECRET_KEY: sk_test_ci_dummy
+          NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: pk_test_ci_dummy
+          STRIPE_WEBHOOK_SECRET: whsec_ci_dummy
+          EMAIL_FROM: ZKR Test <test@example.invalid>
+          AUDIT_BASE_URL: http://127.0.0.1:3000
+          AUDIT_SCREENSHOT_DIR: ${{ runner.temp }}/frontend-audit
+          SEED_ADMIN_EMAIL: audit-admin@example.invalid
+          SEED_ADMIN_PASSWORD: AuditAdmin!2026
+          SEED_DEMO_PASSWORD: AuditCustomer!2026
+        run: |
+          set -euo pipefail
+          npm run start -- -p 3000 > /tmp/zkr-next.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill ${SERVER_PID} 2>/dev/null || true; cat /tmp/zkr-next.log || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3000/ >/dev/null 2>&1; then
+              break
+            fi
+            if ! kill -0 "${SERVER_PID}" 2>/dev/null; then
+              cat /tmp/zkr-next.log
+              exit 1
+            fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:3000/ >/dev/null
+          node tests/frontend-audit.mjs
+
+      - name: Upload frontend audit screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-audit-screenshots
+          path: ${{ runner.temp }}/frontend-audit
+          if-no-files-found: warning

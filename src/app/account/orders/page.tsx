@@ -7,15 +7,21 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { OrderStatusBadge } from '@/components/ecommerce/order-status-badge';
 import { PaymentStatusBadge } from '@/components/ecommerce/payment-status-badge';
+import { Pagination } from '@/components/ui/pagination';
 
 export const metadata = {
   title: 'My Orders | ZKR E-Commerce',
 };
 
-export default async function OrdersPage() {
+export default async function OrdersPage({
+  searchParams,
+}: {
+  searchParams: { page?: string };
+}) {
   // Real data only — middleware already guarantees a session exists here,
   // and getOrders() itself re-checks and scopes strictly to the current user.
-  const { orders } = await getOrders(1, 20);
+  const page = Math.max(1, Number(searchParams.page) || 1);
+  const { orders, pagination } = await getOrders(page, 20);
 
   return (
     <div className="relative max-w-4xl mx-auto py-10 md:py-14 px-4">
@@ -87,6 +93,16 @@ export default async function OrdersPage() {
               </Card>
             </Link>
           ))}
+        </div>
+      )}
+
+      {pagination.totalPages > 1 && (
+        <div className="relative mt-6">
+          <Pagination
+            currentPage={pagination.page}
+            totalPages={pagination.totalPages}
+            baseUrl="/account/orders"
+          />
         </div>
       )}
     </div>

@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent } from '@/components/ui/card';
 import { OrderStatusBadge } from '@/components/ecommerce/order-status-badge';
+import { PaymentStatusBadge } from '@/components/ecommerce/payment-status-badge';
 
 type TrackedOrder = Awaited<ReturnType<typeof trackOrderPublic>>;
 
@@ -108,9 +109,12 @@ export default function TrackOrderPage() {
         <CardContent className="pt-6">
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-1.5">
-              <Label>Order Number</Label>
+              <Label htmlFor="track-order-number">Order Number</Label>
               <Input
-                placeholder="e.g. ORD-1234567890"
+                id="track-order-number"
+                name="orderNumber"
+                autoComplete="off"
+                placeholder="e.g. ZKR-1234567890"
                 value={orderNumber}
                 onChange={(e) => setOrderNumber(e.target.value)}
                 required
@@ -118,9 +122,12 @@ export default function TrackOrderPage() {
             </div>
 
             <div className="space-y-1.5">
-              <Label>Email</Label>
+              <Label htmlFor="track-order-email">Email</Label>
               <Input
+                id="track-order-email"
+                name="email"
                 type="email"
+                autoComplete="email"
                 placeholder="you@example.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -142,7 +149,9 @@ export default function TrackOrderPage() {
           </form>
 
           {error && (
-            <p className="text-sm text-accent text-center mt-4">{error}</p>
+            <p role="alert" className="text-sm text-accent text-center mt-4">
+              {error}
+            </p>
           )}
         </CardContent>
       </Card>
@@ -162,7 +171,10 @@ export default function TrackOrderPage() {
                   })}
                 </p>
               </div>
-              <OrderStatusBadge status={order.status} />
+              <div className="flex items-center gap-2 flex-wrap">
+                <OrderStatusBadge status={order.status} />
+                <PaymentStatusBadge status={order.paymentStatus} />
+              </div>
             </div>
 
             <OrderTimeline status={order.status} />
@@ -191,7 +203,7 @@ export default function TrackOrderPage() {
                     {item.name} <span className="text-muted-foreground">× {item.quantity}</span>
                   </span>
                   <span className="font-medium text-foreground">
-                    {formatPrice(Number(item.total))}
+                    {formatPrice(item.total)}
                   </span>
                 </div>
               ))}
@@ -199,7 +211,7 @@ export default function TrackOrderPage() {
 
             <div className="border-t border-border pt-3 flex justify-between items-baseline">
               <span className="font-semibold text-foreground">Total</span>
-              <span className="text-lg font-bold text-warm">{formatPrice(Number(order.total))}</span>
+              <span className="text-lg font-bold text-warm">{formatPrice(order.total)}</span>
             </div>
           </CardContent>
         </Card>

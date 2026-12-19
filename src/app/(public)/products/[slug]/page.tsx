@@ -36,6 +36,15 @@ type RelatedProduct = {
   price: number | string;
 };
 
+type ProductReview = {
+  id: string;
+  content: string;
+  rating: number;
+  isVerified: boolean;
+  createdAt: string | Date;
+  user: { name: string | null } | null;
+};
+
 type ProductWithTypes = {
   id: string;
   name: string;
@@ -50,6 +59,7 @@ type ProductWithTypes = {
   images: ProductImage[];
   variants: ProductVariant[];
   related: RelatedProduct[];
+  reviews: ProductReview[];
 
   category: {
     name: string;
@@ -90,7 +100,7 @@ export default async function ProductPage({ params }: Props) {
     product.compareAtPrice ? Number(product.compareAtPrice) : null
   );
 
-  const mainImage = product.images?.[0]?.url || '/placeholder.jpg';
+  const mainImage = product.images?.[0]?.url || '/og-image.jpg';
 
   return (
     <div className="container mx-auto px-4 py-8 md:py-12">
@@ -240,9 +250,9 @@ export default async function ProductPage({ params }: Props) {
       {/* Reviews */}
       <ReviewsSection
         productId={product.id}
-        reviews={product.ratings}
+        reviews={product.reviews ?? []}
         avgRating={product.avgRating}
-        totalRatings={product.ratings.length}
+        totalRatings={product.reviews?.length ?? 0}
       />
 
       {/* Related Products — real same-category products from the database. */}

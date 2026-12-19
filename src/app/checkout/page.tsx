@@ -81,8 +81,13 @@ export default function CheckoutPage() {
   const items = useCartStore((state) => state.items);
   const clearCart = useCartStore((state) => state.clearCart);
 
+  const [hydrated, setHydrated] = useState(false);
   const [loading, setLoading] = useState(false);
   const [conflictNotice, setConflictNotice] = useState(false);
+
+  useEffect(() => {
+    setHydrated(true);
+  }, []);
 
   const totals = useMemo(
     () =>
@@ -184,6 +189,18 @@ export default function CheckoutPage() {
         return;
       }
 
+      if (result?.status === 'needs_review' || result?.code === 'needs_review') {
+        await clearCheckoutIdempotencyKey();
+        setConflictNotice(false);
+        toast.error(
+          result?.error || 'This payment needs review. Check your orders for updates.'
+        );
+        if (result?.orderNumber) {
+          router.push(`/account/orders/${result.orderNumber}`);
+        }
+        return;
+      }
+
       if (result?.code === 'idempotency_conflict') {
         setConflictNotice(true);
         toast.error(
@@ -208,6 +225,25 @@ export default function CheckoutPage() {
       setLoading(false);
     }
   };
+
+  if (!hydrated) {
+    return (
+      <div
+        className="max-w-6xl mx-auto py-10 md:py-14 px-4"
+        aria-busy="true"
+      >
+        <div className="mb-8 pb-6 border-b border-border space-y-2">
+          <div className="h-10 w-40 rounded-lg bg-muted animate-pulse" />
+          <div className="h-4 w-72 max-w-full rounded bg-muted animate-pulse" />
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+          <div className="lg:col-span-2 h-80 rounded-xl border border-border bg-card animate-pulse" />
+          <div className="h-72 rounded-xl border border-border bg-card animate-pulse" />
+        </div>
+        <span className="sr-only">Loading checkout...</span>
+      </div>
+    );
+  }
 
   if (items.length === 0) {
     return (
@@ -286,43 +322,62 @@ export default function CheckoutPage() {
 
               <CardContent className="space-y-4">
                 <div className="space-y-1.5">
-                  <Label>Full name</Label>
+                  <Label htmlFor="checkout-fullName">Full name</Label>
                   <Input
+                    id="checkout-fullName"
                     icon={<User className="w-4 h-4" />}
+                    autoComplete="name"
                     {...register('fullName')}
                     placeholder="Jane Doe"
                     error={!!errors.fullName}
+                    aria-invalid={!!errors.fullName}
+                    aria-describedby={errors.fullName ? 'checkout-fullName-error' : undefined}
                   />
                   {errors.fullName && (
-                    <p className="text-xs text-accent">{errors.fullName.message}</p>
+                    <p id="checkout-fullName-error" role="alert" className="text-xs text-accent">
+                      {errors.fullName.message}
+                    </p>
                   )}
                 </div>
 
                 <div className="grid sm:grid-cols-2 gap-4">
                   <div className="space-y-1.5">
-                    <Label>Email</Label>
+                    <Label htmlFor="checkout-email">Email</Label>
                     <Input
+                      id="checkout-email"
                       icon={<Mail className="w-4 h-4" />}
                       type="email"
+                      autoComplete="email"
                       {...register('email')}
                       placeholder="you@example.com"
                       error={!!errors.email}
+                      aria-invalid={!!errors.email}
+                      aria-describedby={errors.email ? 'checkout-email-error' : undefined}
                     />
                     {errors.email && (
-                      <p className="text-xs text-accent">{errors.email.message}</p>
+                      <p id="checkout-email-error" role="alert" className="text-xs text-accent">
+                        {errors.email.message}
+                      </p>
                     )}
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label>Phone</Label>
+                    <Label htmlFor="checkout-phone">Phone</Label>
                     <Input
+                      id="checkout-phone"
                       icon={<Phone className="w-4 h-4" />}
+                      type="tel"
+                      autoComplete="tel"
                       {...register('phone')}
                       placeholder="+1 (555) 000-0000"
                       error={!!errors.phone}
+                      aria-invalid={!!errors.phone}
+                      aria-describedby={errors.phone ? 'checkout-phone-error' : undefined}
                     />
                     {errors.phone && (
-                      <p className="text-xs text-accent">{errors.phone.message}</p>
+                      <p id="checkout-phone-error" role="alert" className="text-xs text-accent">
+                        {errors.phone.message}
+                      </p>
                     )}
                   </div>
                 </div>
@@ -339,42 +394,60 @@ export default function CheckoutPage() {
 
               <CardContent className="space-y-4">
                 <div className="space-y-1.5">
-                  <Label>Street address</Label>
+                  <Label htmlFor="checkout-address">Street address</Label>
                   <Input
+                    id="checkout-address"
                     icon={<MapPin className="w-4 h-4" />}
+                    autoComplete="street-address"
                     {...register('address')}
                     placeholder="123 Market Street, Apt 4B"
                     error={!!errors.address}
+                    aria-invalid={!!errors.address}
+                    aria-describedby={errors.address ? 'checkout-address-error' : undefined}
                   />
                   {errors.address && (
-                    <p className="text-xs text-accent">{errors.address.message}</p>
+                    <p id="checkout-address-error" role="alert" className="text-xs text-accent">
+                      {errors.address.message}
+                    </p>
                   )}
                 </div>
 
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="space-y-1.5">
-                    <Label>City</Label>
+                    <Label htmlFor="checkout-city">City</Label>
                     <Input
+                      id="checkout-city"
                       icon={<Building2 className="w-4 h-4" />}
+                      autoComplete="address-level2"
                       {...register('city')}
                       placeholder="San Francisco"
                       error={!!errors.city}
+                      aria-invalid={!!errors.city}
+                      aria-describedby={errors.city ? 'checkout-city-error' : undefined}
                     />
                     {errors.city && (
-                      <p className="text-xs text-accent">{errors.city.message}</p>
+                      <p id="checkout-city-error" role="alert" className="text-xs text-accent">
+                        {errors.city.message}
+                      </p>
                     )}
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label>Postal code</Label>
+                    <Label htmlFor="checkout-postalCode">Postal code</Label>
                     <Input
+                      id="checkout-postalCode"
                       icon={<Hash className="w-4 h-4" />}
+                      autoComplete="postal-code"
                       {...register('postalCode')}
                       placeholder="94103"
                       error={!!errors.postalCode}
+                      aria-invalid={!!errors.postalCode}
+                      aria-describedby={errors.postalCode ? 'checkout-postalCode-error' : undefined}
                     />
                     {errors.postalCode && (
-                      <p className="text-xs text-accent">{errors.postalCode.message}</p>
+                      <p id="checkout-postalCode-error" role="alert" className="text-xs text-accent">
+                        {errors.postalCode.message}
+                      </p>
                     )}
                   </div>
                 </div>
@@ -481,7 +554,9 @@ export default function CheckoutPage() {
 
                 <div className="flex justify-between text-muted-foreground">
                   <span>Shipping</span>
-                  <span className="text-foreground">{formatPrice(shipping)}</span>
+                  <span className="text-foreground">
+                    {shipping === 0 ? 'Free' : formatPrice(shipping)}
+                  </span>
                 </div>
 
                 <div className="flex justify-between text-muted-foreground">

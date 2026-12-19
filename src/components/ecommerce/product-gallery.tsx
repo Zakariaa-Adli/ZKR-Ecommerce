@@ -17,7 +17,8 @@ type Props = {
 };
 
 export function ProductGallery({ images, productName, discount = 0 }: Props) {
-  const safeImages = images?.length > 0 ? images : [{ url: '/placeholder.jpg', alt: productName }];
+  const safeImages =
+    images?.length > 0 ? images : [{ url: '/og-image.jpg', alt: productName }];
   const [selectedIndex, setSelectedIndex] = useState(0);
   const activeImage = safeImages[selectedIndex] || safeImages[0];
 

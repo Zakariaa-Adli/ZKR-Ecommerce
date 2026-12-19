@@ -41,7 +41,22 @@ export default function CartPage() {
   }, [items.map((i) => i.productId).join(',')]);
 
   if (!hydrated) {
-    return null;
+    return (
+      <div
+        className="max-w-6xl mx-auto py-10 md:py-14 px-4"
+        aria-busy="true"
+      >
+        <div className="mb-8 pb-6 border-b border-border space-y-2">
+          <div className="h-10 w-48 rounded-lg bg-muted animate-pulse" />
+          <div className="h-4 w-28 rounded bg-muted animate-pulse" />
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+          <div className="lg:col-span-2 h-60 rounded-xl border border-border bg-card animate-pulse" />
+          <div className="h-64 rounded-xl border border-border bg-card animate-pulse" />
+        </div>
+        <span className="sr-only">Loading your cart...</span>
+      </div>
+    );
   }
 
   const totals = calculateCartTotalsMinor(

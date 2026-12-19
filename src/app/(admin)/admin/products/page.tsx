@@ -54,6 +54,7 @@ export default async function AdminProductsPage({
         <input
           type="text"
           name="q"
+          aria-label="Search products by name or SKU"
           defaultValue={searchParams.q}
           placeholder="Search by name or SKU..."
           className="w-full h-10 pl-10 pr-3 rounded-xl border border-input bg-background text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
+import { useRouter } from 'next/navigation';
 import { AnimatePresence, motion, PanInfo } from 'framer-motion';
 import {
   ChevronLeft,
@@ -32,6 +33,7 @@ export type ShowcaseProduct = {
   isFeatured?: boolean;
   isNew?: boolean;
   stock?: number;
+  variants?: Array<{ id: string }>;
   averageRating?: number;
   _count?: { ratings?: number };
 };
@@ -43,6 +45,7 @@ export function HeroShowcase({ products }: { products: ShowcaseProduct[] }) {
   const [direction, setDirection] = useState(1);
   const [paused, setPaused] = useState(false);
 
+  const router = useRouter();
   const addItem = useCartStore((s) => s.addItem);
   const { addItem: addWishlist, removeItem: removeWishlist, isInWishlist } = useWishlistStore();
   const requireAuth = useRequireAuth();
@@ -66,9 +69,10 @@ export function HeroShowcase({ products }: { products: ShowcaseProduct[] }) {
   const goNext = useCallback(() => goTo(index + 1), [goTo, index]);
   const goPrev = useCallback(() => goTo(index - 1), [goTo, index]);
 
-  // Autoplay
+  // Autoplay (disabled when the visitor prefers reduced motion)
   useEffect(() => {
     if (paused || count <= 1) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
     timerRef.current = setInterval(() => {
       setDirection(1);
       setIndex((i) => (i + 1) % count);
@@ -77,16 +81,6 @@ export function HeroShowcase({ products }: { products: ShowcaseProduct[] }) {
       if (timerRef.current) clearInterval(timerRef.current);
     };
   }, [paused, count]);
-
-  // Keyboard navigation
-  useEffect(() => {
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === 'ArrowRight') goNext();
-      if (e.key === 'ArrowLeft') goPrev();
-    }
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [goNext, goPrev]);
 
   // Preload the next image so rotation never shows a blank frame
   useEffect(() => {
@@ -100,12 +94,13 @@ export function HeroShowcase({ products }: { products: ShowcaseProduct[] }) {
 
   if (!product) return null;
 
-  const image = product.images?.[0]?.url || '/placeholder.png';
+  const image = product.images?.[0]?.url || '/og-image.jpg';
   const discount = calculateDiscount(product.price, product.compareAtPrice ?? null);
   const isDemo = product.id.startsWith('demo-');
   const rating = product.averageRating ?? 0;
   const reviewCount = product._count?.ratings ?? 0;
   const inStock = (product.stock ?? 1) > 0;
+  const hasVariants = (product.variants?.length ?? 0) > 0;
 
   const handleDragEnd = (_: any, info: PanInfo) => {
     if (info.offset.x < -80) goNext();
@@ -113,6 +108,10 @@ export function HeroShowcase({ products }: { products: ShowcaseProduct[] }) {
   };
 
   const handleShopNow = () => {
+    if (hasVariants) {
+      router.push(`/products/${product.slug}`);
+      return;
+    }
     if (!requireAuth('add items to your cart')) return;
     addItem({
       productId: product.id,
@@ -145,9 +144,26 @@ export function HeroShowcase({ products }: { products: ShowcaseProduct[] }) {
   return (
     <div
       ref={containerRef}
+      tabIndex={0}
+      role="group"
+      aria-roledescription="carousel"
+      aria-label="Featured products. Use the left and right arrow keys to change slides."
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
-      className="relative rounded-2xl border border-border bg-card overflow-hidden shadow-premium"
+      onFocus={() => setPaused(true)}
+      onBlur={() => setPaused(false)}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          goNext();
+        }
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          goPrev();
+        }
+      }}
+      className="relative rounded-2xl border border-border bg-card overflow-hidden shadow-premium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
     >
       <div className="relative overflow-hidden bg-secondary/40 min-h-[420px] md:min-h-[380px]">
         <AnimatePresence initial={false} custom={direction} mode="wait">
@@ -240,8 +256,11 @@ export function HeroShowcase({ products }: { products: ShowcaseProduct[] }) {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <Button onClick={handleShopNow} disabled={!inStock}>
-                    Add to cart
+                  <Button
+                    onClick={handleShopNow}
+                    disabled={!hasVariants && !inStock}
+                  >
+                    {hasVariants ? 'Choose options' : 'Add to cart'}
                   </Button>
 
                   {isDemo ? (

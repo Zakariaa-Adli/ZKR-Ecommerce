@@ -46,7 +46,15 @@ export function WishlistButton({
   };
 
   return (
-    <Button size="lg" variant="outline" onClick={handleClick} aria-label={inWishlist ? 'Remove from wishlist' : 'Add to wishlist'}>
+    <Button
+      type="button"
+      size="icon"
+      variant="outline"
+      className="h-11 w-11 shrink-0"
+      onClick={handleClick}
+      aria-label={inWishlist ? 'Remove from wishlist' : 'Add to wishlist'}
+      aria-pressed={inWishlist}
+    >
       <Heart className={`w-4 h-4 ${inWishlist ? 'fill-accent text-accent' : ''}`} />
     </Button>
   );

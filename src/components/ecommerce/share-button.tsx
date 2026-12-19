@@ -30,7 +30,14 @@ export function ShareButton({ title, url }: { title: string; url: string }) {
   };
 
   return (
-    <Button size="lg" variant="outline" onClick={handleShare} aria-label="Share this product">
+    <Button
+      type="button"
+      size="icon"
+      variant="outline"
+      className="h-11 w-11 shrink-0"
+      onClick={handleShare}
+      aria-label="Share this product"
+    >
       <Share2 className="w-4 h-4" />
     </Button>
   );

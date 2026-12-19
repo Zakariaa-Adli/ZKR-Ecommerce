@@ -33,6 +33,7 @@ type Product = {
   isFeatured?: boolean;
   isNew?: boolean;
   stock?: number;
+  variants?: Array<{ id: string; stock?: number }>;
 
   _count?: {
     ratings?: number;
@@ -164,8 +165,9 @@ function ProductCardInner({ product }: ProductCardProps) {
   // Never invent a rating. Products without reviews show no stars.
   const rating = reviewCount > 0 ? Number(product.averageRating) || 0 : 0;
 
-  const lowStock = typeof product.stock === 'number' && product.stock > 0 && product.stock <= 5;
-  const outOfStock = typeof product.stock === 'number' && product.stock <= 0;
+  const hasVariants = (product.variants?.length ?? 0) > 0;
+  const lowStock = !hasVariants && typeof product.stock === 'number' && product.stock > 0 && product.stock <= 5;
+  const outOfStock = !hasVariants && typeof product.stock === 'number' && product.stock <= 0;
 
   // Demo-catalog items (used to pad Trending/Related/Recommendations before
   // the database has enough real products) don't reliably have a matching
@@ -232,16 +234,16 @@ function ProductCardInner({ product }: ProductCardProps) {
             />
           </Button>
 
-          <Link href={detailHref}>
-            <Button
-              size="icon"
-              variant="glass"
-              className="h-8 w-8 rounded-lg"
-              aria-label={`View ${product.name}`}
-            >
+          <Button
+            size="icon"
+            variant="glass"
+            className="h-8 w-8 rounded-lg"
+            asChild
+          >
+            <Link href={detailHref} aria-label={`View ${product.name}`}>
               <Eye className="w-4 h-4" />
-            </Button>
-          </Link>
+            </Link>
+          </Button>
 
           <Button
             size="icon"
@@ -255,15 +257,21 @@ function ProductCardInner({ product }: ProductCardProps) {
         </div>
 
         <div className="absolute bottom-2.5 left-2.5 right-2.5 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 transition-opacity duration-200">
-          <Button
-            size="sm"
-            className="w-full shadow-sm"
-            onClick={handleAddToCart}
-            disabled={outOfStock}
-          >
-            <ShoppingCart className="w-3.5 h-3.5" />
-            {outOfStock ? 'Unavailable' : 'Add to cart'}
-          </Button>
+          {hasVariants ? (
+            <Button size="sm" className="w-full shadow-sm" asChild>
+              <Link href={detailHref}>Choose options</Link>
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              className="w-full shadow-sm"
+              onClick={handleAddToCart}
+              disabled={outOfStock}
+            >
+              <ShoppingCart className="w-3.5 h-3.5" />
+              {outOfStock ? 'Unavailable' : 'Add to cart'}
+            </Button>
+          )}
         </div>
       </div>
 

@@ -31,7 +31,11 @@ export default function LoginPage({
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const redirect = searchParams.get('redirect') || '/account';
+  const requestedRedirect = searchParams.get('redirect') || '/account';
+  const redirect =
+    requestedRedirect.startsWith('/') && !requestedRedirect.startsWith('//')
+      ? requestedRedirect
+      : '/account';
 
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -183,17 +187,21 @@ export default function LoginPage({
 
               {/* Email */}
               <div className="space-y-2">
-                <Label>Email</Label>
+                <Label htmlFor="login-email">Email</Label>
                 <div className="relative">
                   <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                   <Input
+                    id="login-email"
                     className="pl-10"
                     type="email"
+                    autoComplete="email"
+                    aria-invalid={!!errors.email}
+                    aria-describedby={errors.email ? 'login-email-error' : undefined}
                     {...register('email')}
                   />
                 </div>
                 {errors.email && (
-                  <p className="text-sm text-destructive">
+                  <p id="login-email-error" role="alert" className="text-sm text-destructive">
                     {errors.email.message}
                   </p>
                 )}
@@ -202,7 +210,7 @@ export default function LoginPage({
               {/* Password */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <Label>Password</Label>
+                  <Label htmlFor="login-password">Password</Label>
                   <Link
                     href="/forgot-password"
                     className="text-xs font-medium text-primary hover:underline"
@@ -213,22 +221,27 @@ export default function LoginPage({
                 <div className="relative">
                   <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                   <Input
+                    id="login-password"
                     className="pl-10 pr-10"
                     type={showPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    aria-invalid={!!errors.password}
+                    aria-describedby={errors.password ? 'login-password-error' : undefined}
                     {...register('password')}
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground"
-                    aria-label="Toggle password visibility"
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    aria-pressed={showPassword}
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
 
                 {errors.password && (
-                  <p className="text-sm text-destructive">
+                  <p id="login-password-error" role="alert" className="text-sm text-destructive">
                     {errors.password.message}
                   </p>
                 )}
@@ -241,10 +254,11 @@ export default function LoginPage({
                 render={({ field }) => (
                   <div className="flex items-center space-x-2">
                     <Checkbox
+                      id="login-remember"
                       checked={field.value}
                       onCheckedChange={field.onChange}
                     />
-                    <Label className="text-sm font-normal">
+                    <Label htmlFor="login-remember" className="text-sm font-normal">
                       Remember me for 30 days
                     </Label>
                   </div>

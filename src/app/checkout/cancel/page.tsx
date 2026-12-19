@@ -16,16 +16,17 @@ export default function CheckoutCancelPage() {
         <h1 className="text-2xl font-bold text-foreground">Checkout cancelled</h1>
         <p className="text-muted-foreground mt-2">
           You returned to the store before completing the hosted payment page.
-          Your order and payment status are shown in your account. If you
-          completed a payment, wait for the payment confirmation.
+          Your unpaid order is listed in your account, where you can cancel it
+          to release reserved stock. If you completed a payment, wait for the
+          payment confirmation.
         </p>
 
         <div className="flex flex-col sm:flex-row gap-3 justify-center mt-6">
-          <Button size="lg" asChild>
-            <Link href="/checkout">Try again</Link>
-          </Button>
           <Button size="lg" variant="outline" asChild>
             <Link href="/account/orders">View my orders</Link>
+          </Button>
+          <Button size="lg" asChild>
+            <Link href="/products">Continue shopping</Link>
           </Button>
         </div>
       </div>

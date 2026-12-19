@@ -48,7 +48,11 @@ export function ProfileDropdown() {
 
 
       <DropdownMenuTrigger asChild>
-
+        <button
+          type="button"
+          aria-label={user.name ? `Account menu for ${user.name}` : 'Account menu'}
+          className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        >
         <Avatar
           className="
             h-9
@@ -79,6 +83,7 @@ export function ProfileDropdown() {
           </AvatarFallback>
 
         </Avatar>
+        </button>
 
       </DropdownMenuTrigger>
 

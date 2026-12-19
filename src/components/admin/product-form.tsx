@@ -77,32 +77,68 @@ export function ProductForm({
       <Card>
         <CardContent className="pt-6 space-y-4">
           <div className="space-y-1.5">
-            <Label>Product Name</Label>
-            <Input {...register('name')} placeholder="e.g. Wireless Earbuds Pro" />
-            {errors.name && <p className="text-xs text-accent">{errors.name.message}</p>}
+            <Label htmlFor="product-name">Product Name</Label>
+            <Input
+              id="product-name"
+              {...register('name')}
+              placeholder="e.g. Wireless Earbuds Pro"
+              aria-invalid={!!errors.name}
+            />
+            {errors.name && (
+              <p role="alert" className="text-xs text-accent">
+                {errors.name.message}
+              </p>
+            )}
           </div>
 
           <div className="grid sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              <Label>SKU</Label>
-              <Input {...register('sku')} placeholder="e.g. ZKR-EARBUDS-01" />
-              {errors.sku && <p className="text-xs text-accent">{errors.sku.message}</p>}
+              <Label htmlFor="product-sku">SKU</Label>
+              <Input
+                id="product-sku"
+                {...register('sku')}
+                placeholder="e.g. ZKR-EARBUDS-01"
+                aria-invalid={!!errors.sku}
+              />
+              {errors.sku && (
+                <p role="alert" className="text-xs text-accent">
+                  {errors.sku.message}
+                </p>
+              )}
             </div>
             <div className="space-y-1.5">
-              <Label>Image URL</Label>
-              <Input {...register('imageUrl')} placeholder="/products/airpods.jpg" />
-              {errors.imageUrl && <p className="text-xs text-accent">{errors.imageUrl.message}</p>}
+              <Label htmlFor="product-imageUrl">Image URL</Label>
+              <Input
+                id="product-imageUrl"
+                {...register('imageUrl')}
+                placeholder="/products/airpods.jpg"
+                aria-invalid={!!errors.imageUrl}
+              />
+              {errors.imageUrl && (
+                <p role="alert" className="text-xs text-accent">
+                  {errors.imageUrl.message}
+                </p>
+              )}
             </div>
           </div>
 
           <div className="space-y-1.5">
-            <Label>Short Description</Label>
-            <Input {...register('shortDescription')} placeholder="One-line summary shown on product cards" />
+            <Label htmlFor="product-shortDescription">Short Description</Label>
+            <Input
+              id="product-shortDescription"
+              {...register('shortDescription')}
+              placeholder="One-line summary shown on product cards"
+            />
           </div>
 
           <div className="space-y-1.5">
-            <Label>Description</Label>
-            <textarea {...register('description')} className={textareaClass} placeholder="Full product description" />
+            <Label htmlFor="product-description">Description</Label>
+            <textarea
+              id="product-description"
+              {...register('description')}
+              className={textareaClass}
+              placeholder="Full product description"
+            />
           </div>
         </CardContent>
       </Card>
@@ -111,25 +147,55 @@ export function ProductForm({
         <CardContent className="pt-6 space-y-4">
           <div className="grid sm:grid-cols-3 gap-4">
             <div className="space-y-1.5">
-              <Label>Price ($)</Label>
-              <Input type="number" step="0.01" {...register('price')} />
-              {errors.price && <p className="text-xs text-accent">{errors.price.message}</p>}
+              <Label htmlFor="product-price">Price ($)</Label>
+              <Input
+                id="product-price"
+                type="number"
+                step="0.01"
+                {...register('price')}
+                aria-invalid={!!errors.price}
+              />
+              {errors.price && (
+                <p role="alert" className="text-xs text-accent">
+                  {errors.price.message}
+                </p>
+              )}
             </div>
             <div className="space-y-1.5">
-              <Label>Compare-at Price ($)</Label>
-              <Input type="number" step="0.01" {...register('compareAtPrice')} placeholder="Optional" />
+              <Label htmlFor="product-compareAtPrice">Compare-at Price ($)</Label>
+              <Input
+                id="product-compareAtPrice"
+                type="number"
+                step="0.01"
+                {...register('compareAtPrice')}
+                placeholder="Optional"
+              />
             </div>
             <div className="space-y-1.5">
-              <Label>Stock</Label>
-              <Input type="number" {...register('stock')} />
-              {errors.stock && <p className="text-xs text-accent">{errors.stock.message}</p>}
+              <Label htmlFor="product-stock">Stock</Label>
+              <Input
+                id="product-stock"
+                type="number"
+                {...register('stock')}
+                aria-invalid={!!errors.stock}
+              />
+              {errors.stock && (
+                <p role="alert" className="text-xs text-accent">
+                  {errors.stock.message}
+                </p>
+              )}
             </div>
           </div>
 
           <div className="grid sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              <Label>Category</Label>
-              <select {...register('categoryId')} className={selectClass}>
+              <Label htmlFor="product-categoryId">Category</Label>
+              <select
+                id="product-categoryId"
+                {...register('categoryId')}
+                className={selectClass}
+                aria-invalid={!!errors.categoryId}
+              >
                 <option value="">Select a category</option>
                 {categories.map((c) => (
                   <option key={c.id} value={c.id}>{c.name}</option>
@@ -138,8 +204,8 @@ export function ProductForm({
               {errors.categoryId && <p className="text-xs text-accent">{errors.categoryId.message}</p>}
             </div>
             <div className="space-y-1.5">
-              <Label>Brand</Label>
-              <select {...register('brandId')} className={selectClass}>
+              <Label htmlFor="product-brandId">Brand</Label>
+              <select id="product-brandId" {...register('brandId')} className={selectClass}>
                 <option value="">No brand</option>
                 {brands.map((b) => (
                   <option key={b.id} value={b.id}>{b.name}</option>

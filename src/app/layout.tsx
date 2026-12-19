@@ -5,9 +5,7 @@ import { AuthProvider } from "@/components/providers/auth-provider";
 import { QueryProvider } from "@/components/providers/query-provider";
 import { WishlistSync } from "@/components/providers/wishlist-sync";
 
-import { Navbar } from "@/components/layout/navbar";
-import { ScrollProgress } from "@/components/layout/scroll-progress";
-import { Footer } from "@/components/layout/footer";
+import { SiteShell } from "@/components/layout/site-shell";
 import { Toaster } from "@/components/ui/toaster";
 
 import "./globals.css";
@@ -77,22 +75,7 @@ export default function RootLayout({
           <AuthProvider>
             <QueryProvider>
               <WishlistSync />
-              <a
-                href="#main-content"
-                className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-lg focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-              >
-                Skip to content
-              </a>
-
-              <ScrollProgress />
-              <Navbar />
-
-              <main id="main-content" className="pt-[68px] min-h-screen">
-                {children}
-              </main>
-
-              <Footer />
-
+              <SiteShell>{children}</SiteShell>
               <Toaster />
             </QueryProvider>
           </AuthProvider>

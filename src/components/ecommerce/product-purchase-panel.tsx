@@ -79,7 +79,11 @@ export function ProductPurchasePanel({
               </span>
             )}
           </p>
-          <div className="flex flex-wrap gap-2">
+          <div
+            role="group"
+            aria-label={`${productName} options`}
+            className="flex flex-wrap gap-2"
+          >
             {variants.map((variant) => (
               <Button
                 key={variant.id}
@@ -87,6 +91,7 @@ export function ProductPurchasePanel({
                 variant={selectedVariantId === variant.id ? 'default' : 'outline'}
                 size="sm"
                 disabled={variant.stock === 0}
+                aria-pressed={selectedVariantId === variant.id}
                 onClick={() =>
                   setSelectedVariantId((current) => (current === variant.id ? null : variant.id))
                 }
@@ -100,7 +105,7 @@ export function ProductPurchasePanel({
       )}
 
       {/* Actions */}
-      <div className="flex gap-3">
+      <div className="flex flex-wrap gap-3">
         <AddToCartButton
           productId={productId}
           variantId={selectedVariant?.id}

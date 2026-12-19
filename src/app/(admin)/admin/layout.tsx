@@ -24,10 +24,18 @@ export default async function AdminLayout({
 
   return (
     <div className="min-h-screen bg-background">
+      <a
+        href="#admin-main"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-lg focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+      >
+        Skip to admin content
+      </a>
       <AdminSidebar role={user.role} />
       <div className="lg:pl-64">
         <AdminNavbar />
-        <main className="p-4 md:p-6 lg:p-8">{children}</main>
+        <main id="admin-main" className="p-4 md:p-6 lg:p-8">
+          {children}
+        </main>
       </div>
     </div>
   );
