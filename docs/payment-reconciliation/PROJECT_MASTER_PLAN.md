@@ -24,10 +24,10 @@ Preserved as project history and not overwritten:
 | M2.1 | Audit corrections: alternate release paths, lookup grace, server active slot, strict verification | Completed and committed |
 | M3 | Durable webhook inbox, strict verification, atomic PAID, transactional outbox, async email retries | Completed; offline and real PostgreSQL tests pass; real Stripe test-mode verification is M8 |
 | M4 | Reservation consumption/release guards and admin fulfillment policy/audit | Completed; offline and real PostgreSQL tests pass |
-| M5 | Refund records, partial/full logic, idempotency, verified refund events, audit/outbox | Completed; offline and real PostgreSQL tests pass; no real refunds issued |
-| M6 | Bounded reconciliation worker, database lease and secret-protected schedule endpoint | Completed; offline and real PostgreSQL lease tests pass |
-| M7 | Structured logs, metrics/health, dead-letter visibility, recovery controls, rate limiting | Completed; offline tests pass (Redis mocked) |
-| M8 | Real Stripe test-mode verification | **M8 BLOCKED**; audit fixes pushed as `1b10973` and Linux CI run `50034303403` passed (DB-A–DB-H 8/8, 9 migrations and legacy rehearsal, build 48/48 pages, Redis 5/5, offline 165 passed, 0 skipped); Stripe Test Mode credentials, disposable infrastructure and webhook forwarding not provided; M8 not started |
+| M5 | Refund records, partial/full logic, idempotency, verified refund events, audit/outbox | Completed; authorized admin refund endpoint/UI added; real Stripe Test Mode partial/full refunds verified in M8 |
+| M6 | Bounded reconciliation worker, database lease and secret-protected schedule endpoint | Completed; real Stripe adapter reconciliation endpoint verified in M8 |
+| M7 | Structured logs, metrics/health, dead-letter visibility, recovery controls, rate limiting | Completed; offline tests pass and real Redis integration verified 5/5 in Linux CI |
+| M8 | Real Stripe Test Mode verification | **COMPLETED — PASSED** on 2026-12-19: real hosted Checkout payments, real Stripe CLI webhook forwarding, disposable PostgreSQL/Redis, scenarios A–F and negative/reconciliation checks all passed; Linux CI `Payment Verification` also passed (DB 8/8, Redis 5/5, build 48/48, offline 167 passed, 0 skipped) |
 
 ## Batch dependencies
 
@@ -36,7 +36,7 @@ Preserved as project history and not overwritten:
 - M5 depends on M3 verification/inbox and M4 audit transitions.
 - M6 depends on M3 inbox/outbox, M4 reservations and M5 verified refund application.
 - M7 depends on M6 diagnostics and operational state.
-- M8 depends on M3–M7 plus authorized `sk_test_...`, test webhook secret, webhook forwarding, disposable test database, and a running server.
+- M8 was executed on M3–M7 using protected GitHub Environment `m8-stripe-test-mode`, five configured secrets, a dedicated Test Mode account verified to `acct_1UmXOH0n1mVoNZZH` with same-account publishable-key verification, Stripe CLI 1.56.4 webhook forwarding, separate disposable PostgreSQL databases (`zkr_m8`, `zkr_m8_tests`) and Redis, and the deterministic driver `tests/m8-stripe-e2e.test.ts` pinned by SHA-256. `STRIPE_WEBHOOK_SECRET` is generated per listener session and supplied to the app at runtime.
 
 ## Implemented architecture summary
 
@@ -100,22 +100,22 @@ Preserved as project history and not overwritten:
 9. Logs and operational endpoints expose no secrets, customer personal data or raw payment credentials.
 10. Production databases and live Stripe credentials are never used for local tests.
 
-## Current limitations and unresolved risks
+## Current limitations and notes
 
-- **M8 real Stripe Test Mode verification has not been performed and M8 has not started** because authorized Test Mode credentials and disposable infrastructure are not configured. Linux CI run `50034303403` on `1b10973` verified native Prisma + PostgreSQL DB-A–DB-H 8/8 (including updated DB-G review transition assertions), 9 migrations and legacy rehearsal, production build 48/48 pages, real Redis 5/5 and all offline suites/TypeScript/lint/Prisma with zero skipped tests.
-- Windows host Application Control still blocks the native Prisma engine DLL and build static export; Linux CI is the authoritative native/build/Redis evidence. Earlier Windows WASM-adapter PostgreSQL 8/8 remains test-only historical evidence.
+- M8 real Stripe Test Mode E2E scenarios A–F passed on 2026-12-19 using the real application, Stripe Test Mode, Stripe CLI webhook forwarding, disposable PostgreSQL and Redis. Offline suites remain separate evidence.
+- Windows host Application Control still blocks the native Prisma engine DLL and build static export; Linux CI is the authoritative native/build/Redis environment. No Windows security policy was changed.
 - Production migrations are intentionally not applied; all additive migrations (`20261215000000` through `20261216050000`) remain applied only to disposable test databases. `prisma migrate deploy` is the only supported apply command because Prisma does not model CHECK constraints or the M6 partial unique index. The deferred duplicate `orders.paymentId` unique index remains pending a clean precheck.
-- Email delivery through Resend remains at-least-once/best-effort; Resend SDK 3.2.0 has no typed idempotency-key option.
-- Real Stripe Test Mode E2E (scenarios A–F) has not been performed. `tests/stripe.webhook.test.ts` is now the offline strict signed suite (`test:stripe:offline`, 5 passed) with mocked Stripe responses; it is not a substitute for Test Mode E2E.
-- No browser end-to-end test was run; admin refund UI exposure and refund restock UX remain follow-ups.
-- M8 preflight requirements and safeguards are in `TESTING_AND_OPERATIONS.md`; configure secrets locally in untracked files or through approved GitHub Secrets, never in chat or committed `.env` files.
+- Email delivery through Resend remains at-least-once/best-effort; Resend SDK 3.2.0 has no typed idempotency-key option. M8 verified transactional outbox rows with zero `SENT` emails.
+- Refunds do not automatically restock inventory, per established business rules.
+- Full manual visual/accessibility review of every screen and responsive size was not performed; automated SSR and Playwright checks covered the checked states.
+- Test Mode Stripe objects from verification remain in the dedicated Test Mode account; no live payments or real customer data were used. The account reports `charges_enabled=false`, which did not block Test Mode Checkout.
+- Protected user files `public/logo.png` and `public/ZKR-Monochrome White.jpg` remain untouched and uncommitted.
 
 ## Next actions
 
-1. Keep baseline `1b10973` and passing Linux CI run `50034303403` as the verified code gate.
-2. Configure authorized Stripe Test Mode credentials and disposable PostgreSQL/Redis/email infrastructure outside chat and Git, following the M8 preflight checklist in `TESTING_AND_OPERATIONS.md`; verify the safeguards before any external request.
-3. Execute M8 scenarios A–F against the Linux app build with Stripe CLI or a Test Mode webhook endpoint; record exact event IDs/types, database transitions, stock, outbox/email, refunds, concurrency and recovery evidence.
-4. Only after verified M8 evidence, record the final M8 verdict. Production migration/deployment remains unauthorized and was not performed.
+1. No required backend, frontend-integration, CI or Stripe Test Mode E2E work remains for this mission.
+2. Production rollout requires separate authorization: backup, prechecks, validated migration rollout, deployment configuration, live-mode Stripe activation and operational monitoring.
+3. Optional future follow-ups: fuller visual/accessibility review, production observability tuning, and evaluation of exactly-once email delivery if the email provider adds idempotency support.
 
 ## Audit remediation progress
 
@@ -125,4 +125,4 @@ Preserved as project history and not overwritten:
 - Batch D complete in code: F-09 (shared Redis rate limits, production fail-closed), F-11 (explicit Stripe mode) and F-15 (bounded request bodies/content-type, 413/415) addressed (`8d240b6`); F-14 email provider error redaction was added with structured logging (`8e942a6`) and hardened in Batch F (`f9cb500`).
 - Batch E complete in code: F-10 addressed with additive `NOT VALID` CHECK constraints migration `20261216050000_payment_invariants`, DB-F integration tests, and documented precheck SQL/runbook (`85c6ecf`).
 - Final verification / Batch F (`f9cb5001e2447f405a07a37dc7ace86568bdec68`): F-08 dead-letter requeue bounded with transactional `FOR UPDATE SKIP LOCKED` selection; F-14 email failure descriptions/recipient redaction hardened; DB-G webhook release and DB-H concurrent requeue/outbox tests added; lazy default Prisma client loading added in payment repositories. Real PostgreSQL 19 disposable verification: migration chain + legacy rehearsal PASS, DB-A–DB-H 8/8 PASS in two runs. Offline: M1 11, M2 38, recovery 3, M3 12, M4 6, M5 10, M6 7, M7 10, `npm test` 62, tsc/lint/prisma validate/generate PASS. Production build blocked at static export by Application Control engine policy. F-01–F-15 are PASS in code/tests with limitations recorded in `CURRENT_STATE.md`. Historical M8 verdict at that time: **NOT READY FOR M8** (build environment + external Stripe test credentials/webhook forwarding).
-- M8 audit fixes (`1b10973`) verified in Linux CI run `50034303403`: native Prisma + PostgreSQL DB-A–DB-H 8/8 including updated DB-G assertions, 9 migrations and legacy rehearsal PASS, build 48/48 pages, real Redis 5/5, offline 165 passed, TypeScript/lint/Prisma PASS, zero skipped. Current M8 status remains **BLOCKED** pending authorized Test Mode infrastructure; M8 has not started.
+- M8 final verification (2026-12-19): real Stripe Test Mode E2E workflow `.github/workflows/payment-m8-e2e.yml` passed scenarios A–F with real hosted Checkout payments, real webhook forwarding, disposable PostgreSQL/Redis, mismatch/review checks, real partial/full refunds and reconciliation. Linux CI `Payment Verification` passed on the same verified code: DB 8/8, real Redis 5/5, build 48/48, offline 167 passed, zero skipped. Earlier `1b10973`/`50034303403` results are historical. Final verdict: **COMPLETE — ALL REQUIRED TESTS PASSED** for the requested scope.

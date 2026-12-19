@@ -1,5 +1,7 @@
 # Implementation Log
 
+> Final status (2026-12-19): M8 real Stripe Test Mode E2E scenarios A–F passed and Linux CI `Payment Verification` passed on the verified code. Earlier entries are historical; statements that M8 was PREPARED, NOT EXECUTED or BLOCKED describe earlier dates and are superseded by the final section at the end of this file.
+
 ## 2026-12-16 — Baseline review and documentation
 
 ### Objective
@@ -480,7 +482,7 @@ Establish a supported Linux verification environment, run native Prisma + Postgr
 ### Git / readiness
 
 - Initial verified HEAD: `7a6ca1ce1087445b8d3af251d5f128c80320ac09`. Linux CI commits: `d7f4cc6`, `db59f28`; docs commit follows on top. All pushed to `origin/master` on 2026-12-17; no force-push, amend, reset or history rewrite. Protected `public/logo.png` (user worktree deletion) and `public/ZKR-Monochrome White.jpg` untouched and uncommitted.
-- Historical M8 verdict at that time: **READY FOR M8** — ready to begin M8, **not production-ready**. Remaining external requirement to execute M8: authorized Stripe test-mode keys, test webhook secret/forwarding, and disposable test email configuration as documented in `TESTING_AND_OPERATIONS.md`. Production migration/deploy not authorized or performed. This readiness verdict was superseded by the later M8 audit entries below: current status is **M8 BLOCKED** pending authorized Test Mode infrastructure, and M8 has not started.
+- Historical M8 verdict at that time: **READY FOR M8** — ready to begin M8, **not production-ready**. Remaining external requirement to execute M8: authorized Stripe test-mode keys, test webhook secret/forwarding, and disposable test email configuration as documented in `TESTING_AND_OPERATIONS.md`. Production migration/deploy not authorized or performed. That historical readiness verdict was later superseded by M8 preparation and execution; final status is **COMPLETE — ALL REQUIRED TESTS PASSED** on 2026-12-19.
 
 ## 2026-12-17 — M8 real Stripe Test Mode validation attempt (BLOCKED) and audit hardening
 
@@ -488,7 +490,7 @@ Establish a supported Linux verification environment, run native Prisma + Postgr
 
 - Execute M8 Stripe Test Mode end-to-end validation from baseline `5ad79f66f37758eb4d5ba4cbc5f3457672190204` (`master` = `origin/master`) on disposable infrastructure only.
 - Safe preflight found `STRIPE_SECRET_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_EXPECTED_MODE`, `REDIS_URL`, `OPERATIONS_SECRET`, `RECONCILIATION_SECRET`, `EMAIL_FROM` and `RESEND_API_KEY` unset in the shell. `.env.local` contains only remote Neon database URLs and app/auth URL values; it was not exported, edited or used. No secrets were printed. `gh secret list` returned no repository secrets. Stripe CLI absent; Windows host has no WSL, Docker, local PostgreSQL or Redis; host Application Control blocks native Prisma engine DLL (`query_engine-windows.dll.node`).
-- Because no confirmed Test Mode credentials or disposable infrastructure exist, no external Stripe request was made. Verdict: **M8 BLOCKED**. Scenarios A (successful payment), B (failed/abandoned), C (webhook security), D (idempotency/concurrency), E (refund lifecycle) and F (reconciliation/recovery) with real Stripe Test Mode were not executed.
+- Because no confirmed Test Mode credentials or disposable infrastructure existed then, no external Stripe request was made. Historical verdict at that time (superseded 2026-12-19): **M8 BLOCKED**. Scenarios A–F had not yet been executed; they passed on 2026-12-19.
 
 ### Audit findings and fixes
 
@@ -509,9 +511,9 @@ Establish a supported Linux verification environment, run native Prisma + Postgr
 
 - Baseline `5ad79f66f37758eb4d5ba4cbc5f3457672190204`; modified files: `src/lib/checkout-service.ts`, `src/lib/payment-webhook-repository.ts`, `tests/checkout-m2.test.ts`, `tests/payment-db.integration.test.ts`, and the docs. Pushed as commit `1b10973f75496701f30d88abc66d56356bdaadf6`; `origin/master` matches it; Linux CI run `50034303403` passed on that SHA (see next entry). Protected `public/logo.png` (inherited deletion) and `public/ZKR-Monochrome White.jpg` (inherited untracked) untouched and unstaged. No force-push/amend/reset/history rewrite.
 - Missing to execute M8: authorized Stripe test-mode `sk_test_...`, `pk_test_...`, test `STRIPE_WEBHOOK_SECRET`, `STRIPE_EXPECTED_MODE=test`, disposable PostgreSQL and Redis URLs, Stripe CLI/webhook forwarding, app auth and operational secrets, and explicit test email sink. Never request or print secrets in chat. Production migration/deploy remains unauthorized.
-- Final M8 verdict: **M8 BLOCKED**; not production-ready.
+- Historical M8 verdict at that time (superseded 2026-12-19): **M8 BLOCKED**; not production-ready then.
 
-## 2026-12-17 — M8 audit fixes pushed and Linux CI verified (M8 still BLOCKED)
+## 2026-12-17 — M8 audit fixes pushed and Linux CI verified (historical M8 status at that time: BLOCKED; superseded 2026-12-19)
 
 ### Git delivery
 
@@ -533,5 +535,87 @@ Establish a supported Linux verification environment, run native Prisma + Postgr
 ### Documentation and M8 status
 
 - Corrected stale statements and added the M8 preflight checklist in `CURRENT_STATE.md`, `TESTING_AND_OPERATIONS.md`, `IMPLEMENTATION_LOG.md`, `CHANGELOG.md` and `PROJECT_MASTER_PLAN.md`. No historical migration file or architecture decision was altered.
-- M8 remains **BLOCKED**: authorized Stripe Test Mode credentials and disposable external-test infrastructure are not configured. **M8 has not started**; no Stripe API request, payment, refund, email or production operation was performed.
+- At that time, M8 remained **BLOCKED** (historical): Test Mode credentials and disposable external-test infrastructure were not configured then, and no Stripe API request, payment, refund, email or production operation had been performed.
 - Remaining external requirements: `sk_test_...`, `pk_test_...`, test `STRIPE_WEBHOOK_SECRET`, `STRIPE_EXPECTED_MODE=test`, Stripe CLI or Test Mode endpoint for the 8 required event types, isolated PostgreSQL/Redis, Linux runtime with native Prisma, app auth/operational secrets and a safe test email sink. Configure secrets locally in untracked files or through approved GitHub Secrets; never paste secrets into chat or commit `.env` files.
+
+## 2026-12-17 — M8 manual GitHub Actions Test Mode workflow prepared (historical: PREPARED — NOT EXECUTED; superseded 2026-12-19)
+
+### Objective and constraints
+
+- Prepare a dedicated, manual-only GitHub Actions workflow for M8 Stripe Test Mode verification on a disposable Ubuntu runner. Implementation and static validation only; no workflow trigger, Stripe API request, payment, refund, email, migration, commit or push.
+- Preflight confirmed `master` at local HEAD `413a47a482d002eab2edb39de1a3fc77f5453828`, `origin/master` at `1b10973f75496701f30d88abc66d56356bdaadf6`, and only protected logo changes (` D public/logo.png`, `?? "public/ZKR-Monochrome White.jpg"`).
+- Read architecture/decisions, current state, testing/operations, master plan, implementation log, existing workflow `payment-verification.yml`, `package.json` scripts, Stripe client/webhook/verification/refund code, PostgreSQL/Redis/email paths and existing tests. Confirmed exact required event types from `PAYMENT_EVENT` constants in `src/lib/payment-webhook.ts` and `REFUND_WEBHOOK_EVENT_TYPES` in `src/lib/refund-service.ts`: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.expired`, `checkout.session.async_payment_failed`, `refund.created`, `refund.updated`, `refund.failed`, `charge.refunded`.
+- Confirmed existing automated suites are offline/mocked or local DB/Redis integration only. No deterministic real Stripe Test Mode E2E driver or fixture exists for Checkout Session creation, browser/test-card payment, refunds or real forwarded webhook assertions. No new driver or application behavior was added.
+
+### Workflow prepared
+
+- Added `.github/workflows/payment-m8-e2e.yml`: `workflow_dispatch` only with required confirmation input `I_UNDERSTAND_NON_PRODUCTION`; `permissions: contents: read`; concurrency group `payment-m8-stripe-test-mode` with `cancel-in-progress: false`; `ubuntu-latest`; 25-minute timeout; GitHub Environment reference `m8-stripe-test-mode` (protection rules must be configured in repository settings; not enforced by YAML); disposable `postgres:16-alpine` with separate `zkr_m8` (app/build) and `zkr_m8_tests` (integration tests) databases on loopback, and `redis:7-alpine` (`127.0.0.1:6379/0`) service containers; no production, Neon, live keys, real email or deployment.
+- Fail-closed guards: exact `sk_test_` and `pk_test_` prefixes, `STRIPE_EXPECTED_MODE=test`, master ref, required secrets `M8_AUTH_SECRET` (32+ chars), `M8_OPERATIONS_SECRET`, `M8_RECONCILIATION_SECRET`, exact disposable app/test DB, Redis and app URLs; the guard reads `STRIPE_WEBHOOK_SECRET` and `RESEND_API_KEY` from GitHub Secrets/environment and fails if either is configured (email disabled).
+- Steps: early driver gate checks for `tests/m8-stripe-e2e.test.ts` before `npm ci`, build, Stripe CLI install/start or app start; npm ci; Prisma validate/generate; apply all 9 migrations to both `zkr_m8` and `zkr_m8_tests` with `prisma migrate deploy` and verify count 9 in each; production build; install Stripe CLI `1.56.4` from official `stripe/stripe-cli` GitHub release (`stripe_1.56.4_linux_x86_64.tar.gz`), verify hardcoded expected SHA-256 `d0e3f0d3dcdd079cf5aa50358bac476da40d990b52b33bde7c714ee876abac2b` and exact version; start listener in its own process group with `STRIPE_API_KEY`, exact 8 events, `--forward-to http://127.0.0.1:3000/api/webhooks/stripe`, `--skip-update`; wait for exact `Ready!` line; strip ANSI/CR and extract complete same-session `whsec_...` secret supporting `+`, `/`, `=`, `-`, `_` and alphanumeric characters into a `600` private file under `$RUNNER_TEMP/m8` (masked, not in `$GITHUB_ENV`/outputs/logs/artifacts; no raw listener output; no `set -x`); start app in its own process group on loopback with that secret; verify health auth (200 authorized, 401 unauthenticated) and webhook invalid-signature rejection (400 `invalid_signature`, no Stripe API call); keep listener alive while running `npm run test:payments:db` on `zkr_m8_tests` (local PostgreSQL, mocked Stripe adapters), `npm run test:redis:integration` (real Redis) and `npm run test:stripe:offline` (offline mocked responses); then a deliberate failing gate because approved driver execution wiring is not implemented; `if: always()` cleanup sends TERM then KILL to app/listener process groups and deletes temp state and CLI files, with `RUNNER_TEMP` guard.
+- Bootstrap evidence: Stripe CLI v1.56.4 `pkg/cmd/listen.go` prints `Ready! ... Your webhook signing secret is <whsec_...> (^C to quit)`; official CLI docs confirm listener secret output and `--events` requirement with `--forward-to` since 1.51.0; `STRIPE_API_KEY`/`--api-key` and `--print-secret` exist. Release asset name/checksum verified from official v1.56.4 checksum file. Live listener behavior was not observed at preparation time; it was verified in the 2026-12-19 run.
+- Documentation updated at that time: `TESTING_AND_OPERATIONS.md`, `CURRENT_STATE.md`, `PROJECT_MASTER_PLAN.md`, `IMPLEMENTATION_LOG.md`, `CHANGELOG.md`. Historical M8 label then: **PREPARED — NOT EXECUTED** (superseded 2026-12-19).
+
+### Validation and status
+
+- Static validation only (updated by Batch 1 remediation): YAML parse, `bash -n` on all 12 run blocks, synthetic secret extraction/redaction (23 checks), guard tests with fake values (19 cases), early driver gate test, cleanup logic test, `git diff --check`. No workflow trigger, Stripe CLI login/listen, Stripe API request, checkout session, refund, email, Neon/production access, migration, deployment, commit or push.
+- Final Git state unchanged: local HEAD `413a47a482d002eab2edb39de1a3fc77f5453828`, `origin/master` `1b10973f75496701f30d88abc66d56356bdaadf6`; workflow/docs are uncommitted local changes; protected logo files untouched.
+- Historical status at that time: M8 was not executed and not production-ready. All then-remaining items (protected environment + five secrets, dedicated Test Mode account confirmation, safe account/key verification, deterministic driver and execution wiring, commit/push and manual run) were completed and verified on 2026-12-19 (see final section).
+
+## 2026-12-18 — M8 workflow remediation Batch 1 (historical: PREPARED — NOT EXECUTED; superseded 2026-12-19)
+
+### Objective and constraints
+
+- Fix the independent read-only security-review findings in `.github/workflows/payment-m8-e2e.yml` and its five related docs only. No real Stripe E2E driver, application behavior, production resource, Stripe API request, workflow run, commit or push.
+- Preflight confirmed branch `master`, local HEAD `413a47a482d002eab2edb39de1a3fc77f5453828`, `origin/master` `1b10973f75496701f30d88abc66d56356bdaadf6`, staged diff empty, five modified docs, untracked workflow, and protected logo changes untouched (` D public/logo.png`, `?? "public/ZKR-Monochrome White.jpg"`).
+
+### Findings fixed
+
+- **H1:** Listener secret extraction now parses the exact `Ready!` line containing `Your webhook signing secret is`, strips ANSI escape sequences and CR, and extracts the complete `whsec_...` secret including `+`, `/`, `=`, `-`, `_` and alphanumeric characters. The complete secret is masked with `::add-mask::` and written to a `600` private file. Raw listener output is never printed; app log redaction uses the same full-secret pattern plus `sk_`, `rk_`, `pk_`, PostgreSQL URLs and email-like values. Synthetic tests covered `+`, `/`, `=`, quoted secrets, ANSI/CRLF and non-Ready lines: 23 checks passed, no suffix remained visible.
+- **M1:** Guard now maps `STRIPE_WEBHOOK_SECRET` and `RESEND_API_KEY` from GitHub Secrets/environment and fails if either is configured; it no longer maps them to empty values. Docs aligned. Guard tests with fake values: 19 cases passed (valid plus 18 unsafe cases).
+- **M2:** App and Stripe CLI start in dedicated process groups via `setsid`; cleanup sends TERM then KILL to each process group (app includes child Next.js server), handles normal success/failure via `if: always()`, and guards `RUNNER_TEMP`. Docs state forced runner termination or hard timeout cannot guarantee cleanup. Cleanup logic tested with harmless dummy PID files and mock kill/sleep; a harmless local dummy process was also stopped by the cleanup fallback, and invalid PID / unset `RUNNER_TEMP` cases were safe. Real process-group termination could not be tested locally because Windows Git Bash has no `setsid`/process groups; workflow uses Ubuntu `setsid`.
+- **H4:** Separate disposable databases: `zkr_m8` for app/build and `zkr_m8_tests` for `test:payments:db`; both receive 9 migrations and are verified. Test step rejects the app database target.
+- **M4:** Early driver gate checks for `tests/m8-stripe-e2e.test.ts` before `npm ci`, build, Stripe CLI install/start or app start. Missing driver exits with a clear message and no listener starts. Final gate still fails closed; no fake driver added.
+- **H3:** Docs require a dedicated Stripe Test Mode account/sandbox with no unrelated activity; prefix checks do not prove account exclusivity; explicit preflight requirement added. No Stripe API calls made.
+- **H2:** Docs require a future safe, verified design for Stripe Test Mode account identity and key consistency before real E2E; no unverified account-check implementation added; workflow remains blocked.
+- **M6:** Corrected status wording, environment protection description, build/listener/app order, cleanup guarantees, secret redaction claims, guard behavior and expected failing gate behavior across the five docs.
+- **L1:** Removed `head` under `pipefail`; Stripe CLI version output is captured and asserted to contain exact `1.56.4`.
+- **L3:** Cleanup exits safely when `RUNNER_TEMP` is unset before any `rm -rf`.
+- **L5:** Checkout uses `persist-credentials: false`.
+- **M5:** Pinned `actions/checkout` to verified commit `11d5960a326750d5838078e36cf38b85af677262` (v4) and `actions/setup-node` to verified commit `49933ea5288caeca8642d1e84afbd3f7d6820020` (v4). Stripe CLI tarball is verified against hardcoded expected SHA-256 `d0e3f0d3dcdd079cf5aa50358bac476da40d990b52b33bde7c714ee876abac2b` from the official v1.56.4 release checksum file (verified 2026-12-17).
+
+### Deferred items
+
+- Real deterministic E2E driver and execution wiring: not implemented in Batch 1; early gate blocks missing driver and final gate remains fail-closed.
+- Stripe account identity/key consistency verification implementation: deferred until a safe, verified design is approved; no Stripe API calls made.
+- Live Stripe CLI listener verification: not performed at preparation time (workflow not yet executed); synthetic extraction/redaction tests only then. Live listener readiness and forwarding were verified on 2026-12-19.
+- Real process-group termination test on this Windows host: not feasible locally (no `setsid`/process groups); cleanup logic tested with dummy PID files, mock kill/sleep and a harmless dummy process stopped by the fallback.
+
+### Validation and status
+
+- YAML parse: OK; 14 steps; trigger `workflow_dispatch` only. `bash -n`: OK on all 12 run blocks.
+- Synthetic secret extraction/redaction: 23 passed, 0 failed. Guard tests with fake values: 19 passed, 0 failed. Early driver gate: missing path exited 1 with no-install/no-listener message; present path exited 0. Cleanup logic test: PASS (mock kill/sleep, dummy PID files, temp removal; harmless dummy process stopped; invalid PID and unset `RUNNER_TEMP` safe). `git diff --check`: PASS.
+- No workflow trigger, Stripe CLI login/listen, Stripe API request, payment, refund, email, Neon/production access, migration, deployment, commit or push. Protected logo files untouched. Historical pre-execution status at that time: not executed.
+
+## 2026-12-19 — M8 real Stripe Test Mode E2E PASSED; final validation
+
+### Frontend/backend integration and refund entrypoint (`da1d2f2`)
+
+- Added shared cart totals helper `src/lib/cart-totals.ts` (10% tax; free shipping only strictly above $10,000 minor units; otherwise $10,000 minor units shipping) and wired cart, checkout, product shipping text and tests.
+- Hardened checkout request parsing: bounded body/content-type, shipping address validation in API route and checkout service; success page validates Stripe mode/livemode against authoritative state and shows partial-refund title; webhook passes expected livemode.
+- Added authorized `POST /api/admin/refunds` route, admin `RefundControl` client UI, customer `CancelOrderButton`, payment status badge and updated admin/customer order pages/services to show payment attempts, refunds, transitions, review state and allowed actions. Admin fulfillment remains restricted to `ADMIN_FULFILLMENT_TRANSITIONS` and paid payment status.
+- Updated `tests/checkout-m2.test.ts` to 41 tests, including shared totals boundary and partial-refund success page.
+
+### M8 deterministic E2E driver and workflow (`0a40e47`, later driver reliability fixes)
+
+- Added `tests/m8-stripe-e2e.test.ts` using real Stripe Test Mode hosted Checkout (Playwright full Chromium headed under Xvfb), listener-derived webhook signing secret from checksum-verified Stripe CLI 1.56.4, direct Prisma fixtures on disposable app DB, NextAuth HTTP credentials login with cookie jar, signed synthetic negative events, manual Test Mode sessions for mismatch checks, authorized refund endpoints, reconciliation endpoint and no-email assertion.
+- Workflow `.github/workflows/payment-m8-e2e.yml` verifies Test Mode keys, disposable DB/Redis, expected Stripe account `acct_1UmXOH0n1mVoNZZH`, secret/publishable same-account consistency via Stripe API, tracked driver presence, driver SHA-256 pin, scenario marker and `test:m8:e2e` wiring before install/build/Stripe start. The prior deliberate final failure gate was removed once real E2E wiring existed; it is not present.
+- Supported hosted Checkout automation: selects Card payment method, fills test card number/expiry/CVC and cardholder name, selects US billing country and postal code, unchecks optional Link save-information opt-in, then submits and waits for the real success redirect. This avoided headless-shell bot friction while keeping real hosted Checkout payment.
+- Driver fixes during verification: persist cookies in HTTP helper; robust Set-Cookie fallback; select Card method (Stripe lists Card/Bank/Klarna unselected); fill required cardholder/billing details; disable Link opt-in; read errors across Stripe frames; keep Scenario D on a separate active-slot cart quantity while Scenario C is open and expire C before review fixture; align customer page badges; wait for cancel server action; assert real Stripe Refund status instead of absent `livemode` field.
+- Removed temporary hosted-Checkout failure screenshot artifact upload in `e4e3f34`; sanitized failure diagnostics remain in the driver, screenshot is only written under `/tmp` on failure, and no artifacts are uploaded by the final workflow.
+
+### Verified CI runs
+
+- **M8 real Stripe Test Mode E2E** run https://github.com/Zakariaa-Adli/ZKR-Ecommerce/actions/runs/50313405546 on `d84089e4c7bbc62cd2275ee482d71e022ed7287a`: **completed / success**. Guards, driver hash gate, 9 migrations per disposable DB, Playwright install, production build 48/48, Stripe CLI install/listener readiness, app readiness, DB 8/8, Redis 5/5, offline 5/5, E2E 1/1 all passed. Scenario logs: A success → real webhook → PAID/CONFIRMED once; B cancelled checkout stayed unpaid and owner cancel released stock once; C declined card did not mark PAID/consume stock/create outbox; D authoritative expiration released stock once and duplicate expiry safe; F authorized partial+full refunds, limits, audit, duplicated events and UI; E duplicate/concurrent/late/out-of-order events failed closed to review safely; reconciliation endpoint passed; all scenarios A–F passed with zero SENT emails.
+- **M8 clean workflow** run https://github.com/Zakariaa-Adli/ZKR-Ecommerce/actions/runs/50469729551 on `e4e3f340d08a09714fb4d6864d32be7d9314c01b` after removing the temporary artifact upload: **completed / success**, including DB 8/8, Redis 5/5, offline 5/5 and E2E 1/1 scenarios A–F.
+- **Payment Verification** run https://github.com/Zakariaa-Adli/ZKR-Ecommerce/actions/runs/50313404280 on `d84089e4c7bbc62cd2275ee482d71e022ed7287a`: **completed / success**. Prisma validate/generate, 9 migrations, legacy rehearsal PASS, DB 8/8, build 48/48, offline 167 passed (M1 11, M2 41, recovery 3, M3 12, M4 6, M5 10, M6 7, M7 10, `npm test` 62, Stripe offline 5), real Redis 5/5, TypeScript/lint, 0 failed, 0 skipped.
+- Final verdict for mission scope: **COMPLETE — ALL REQUIRED TESTS PASSED**. Production migration/deployment and live-mode payments remain unperformed and require separate authorization.
