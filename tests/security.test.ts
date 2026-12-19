@@ -13,6 +13,10 @@ import {
   normalizeRole,
 } from '../src/lib/permissions';
 import {
+  isAllowlistedAdmin,
+  ADMIN_ALLOWLIST,
+} from '../src/lib/admin-allowlist';
+import {
   ownedCartItemWhere,
   removeOwnedCartItem,
   updateOwnedCartItem,
@@ -718,4 +722,35 @@ test('warns when a pooled Neon URL has no direct URL', () => {
   });
 
   assert.equal(issues.some((i) => i.key === 'DIRECT_URL' && i.severity === 'warning'), true);
+});
+
+test('admin allowlist contains exactly the two personal emails', () => {
+  assert.equal(ADMIN_ALLOWLIST.length, 2);
+  assert.ok(ADMIN_ALLOWLIST.includes('zr7791474@gmail.com'));
+  assert.ok(ADMIN_ALLOWLIST.includes('zakariaaadlii@gmail.com'));
+});
+
+test('admin allowlist normalizes email before comparison', () => {
+  assert.equal(isAllowlistedAdmin('  Zr7791474@Gmail.com  '), true);
+  assert.equal(isAllowlistedAdmin('ZAKARIAAADLII@GMAIL.COM'), true);
+});
+
+test('admin allowlist rejects non-allowlisted emails', () => {
+  assert.equal(isAllowlistedAdmin('admin@zkrstore.com'), false);
+  assert.equal(isAllowlistedAdmin('customer@zkrstore.com'), false);
+  assert.equal(isAllowlistedAdmin('viewer@zkrstore.com'), false);
+  assert.equal(isAllowlistedAdmin('attacker@example.com'), false);
+  assert.equal(isAllowlistedAdmin(''), false);
+});
+
+test('admin allowlist rejects partial or similar emails', () => {
+  assert.equal(isAllowlistedAdmin('zr7791474@gmail.com.evil.com'), false);
+  assert.equal(isAllowlistedAdmin('prefix-zr7791474@gmail.com'), false);
+  assert.equal(isAllowlistedAdmin('zr7791474+admin@gmail.com'), false);
+});
+
+test('admin allowlist does not include demo accounts', () => {
+  for (const email of ['admin@zkrstore.com', 'customer@zkrstore.com', 'viewer@zkrstore.com']) {
+    assert.equal(isAllowlistedAdmin(email), false, `${email} should not be allowlisted`);
+  }
 });

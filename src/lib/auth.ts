@@ -15,6 +15,7 @@ import {
 import { normalizeRole } from './permissions';
 import { checkAuthRateLimit, AUTH_RATE_LIMITS } from './auth-rate-limit';
 import { getClientIp, type HeaderMap } from './request-ip';
+import { isAllowlistedAdmin } from './admin-allowlist';
 
 // used by auth.service.ts
 export async function hashPassword(password: string) {
@@ -151,6 +152,7 @@ export const authOptions: NextAuthOptions = {
     async jwt({ token, user }) {
       if (user) {
         token.id = (user as any).id;
+        token.email = (user as any).email;
         token.role = normalizeRole((user as any).role);
         token.twoFactorEnabled = (user as any).twoFactorEnabled ?? false;
         token.roleCheckedAt = 0;
@@ -175,12 +177,37 @@ export const authOptions: NextAuthOptions = {
             status: true,
             deletedAt: true,
             passwordChangedAt: true,
+            email: true,
+            emailVerified: true,
           },
         });
 
+        // Server-side allowlist: only the two exact verified emails can become
+        // SUPER_ADMIN. This is idempotent and never downgrades an existing
+        // SUPER_ADMIN to a lower role. Unverified accounts are never promoted.
+        const allowlistedAndVerified =
+          !!dbUser &&
+          isAllowlistedAdmin(dbUser.email ?? '') &&
+          !!dbUser.emailVerified;
+
+        if (allowlistedAndVerified) {
+          await prisma.user.update({
+            where: { id: token.id as string },
+            data: { role: 'SUPER_ADMIN' },
+          }).catch(() => {});
+        }
+
         const identity = getSessionIdentity(dbUser);
 
-        token.role = identity.role;
+        // For allowlisted verified users, force SUPER_ADMIN. For everyone else,
+        // use the role from the database (which may have been downgraded for
+        // demo accounts or promoted via the admin script).
+        if (allowlistedAndVerified) {
+          token.role = 'SUPER_ADMIN';
+        } else {
+          token.role = identity.role;
+        }
+
         const issuedAt =
           typeof token.sessionIssuedAt === 'number'
             ? token.sessionIssuedAt
