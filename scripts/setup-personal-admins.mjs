@@ -252,5 +252,3 @@ main().catch((error) => {
   console.error(error instanceof Error ? error.message : String(error));
   process.exit(1);
 });
-EOF
-echo "Created setup-personal-admins.mjs"

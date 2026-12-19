@@ -33,7 +33,13 @@ export default function RegisterPage() {
       const result = await registerUser(data);
       
       if (result.success) {
-        toast.success('Account created! Please check your email to verify.');
+        if (result.emailSent) {
+          toast.success('Account created! Please check your email to verify.');
+        } else {
+          toast.warning(
+            'Account created, but the verification email could not be sent. Please use "Resend verification email" below or contact support.'
+          );
+        }
         router.push('/verify-email');
       } else {
         toast.error(result.error || 'Registration failed');

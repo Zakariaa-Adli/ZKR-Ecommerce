@@ -34,7 +34,8 @@ export function escapeHtml(value: string): string {
 
 export function describeEmailFailure(error: unknown): string {
   if (!error || typeof error !== 'object') return 'UnknownError';
-  const record = error as { name?: unknown; code?: unknown };
+  const record = error as { name?: unknown; code?: unknown; message?: unknown };
+  if (typeof record.message === 'string' && record.message.length > 0) return record.message;
   if (typeof record.code === 'string') return record.code;
   if (typeof record.name === 'string') return record.name;
   return 'UnknownError';
@@ -71,7 +72,12 @@ export async function sendEmail({ to, subject, html, text, replyTo }: EmailOptio
 }
 
 export async function sendVerificationEmail(email: string, token: string) {
-  const url = `${process.env.NEXT_PUBLIC_APP_URL}/verify-email?token=${encodeURIComponent(token)}`;
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL || '';
+  if (!appUrl) {
+    emailLogger.error('email.missing_app_url', { provider: 'resend' });
+    return { success: false, error: 'NEXT_PUBLIC_APP_URL is not configured' };
+  }
+  const url = `${appUrl}/verify-email?token=${encodeURIComponent(token)}`;
 
   return sendEmail({
     to: email,
