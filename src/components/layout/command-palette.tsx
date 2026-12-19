@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useState, useCallback, useRef, type RefObject } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
@@ -13,6 +13,7 @@ import { formatPrice } from '@/lib/utils';
 type CommandPaletteProps = {
   isOpen: boolean;
   onClose: () => void;
+  returnFocusRef?: RefObject<HTMLElement | null>;
 };
 
 type SearchProduct = {
@@ -62,7 +63,11 @@ function HighlightMatch({ text, query }: { text: string; query: string }) {
   );
 }
 
-export function CommandPalette({ isOpen, onClose }: CommandPaletteProps) {
+export function CommandPalette({
+  isOpen,
+  onClose,
+  returnFocusRef,
+}: CommandPaletteProps) {
   const router = useRouter();
   const { theme, setTheme } = useTheme();
   const [search, setSearch] = useState('');
@@ -80,9 +85,10 @@ export function CommandPalette({ isOpen, onClose }: CommandPaletteProps) {
     if (!isOpen) return;
     const previousOverflow = document.body.style.overflow;
     const previousFocus =
-      document.activeElement instanceof HTMLElement
+      returnFocusRef?.current ??
+      (document.activeElement instanceof HTMLElement
         ? document.activeElement
-        : null;
+        : null);
     document.body.style.overflow = 'hidden';
 
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -125,7 +131,7 @@ export function CommandPalette({ isOpen, onClose }: CommandPaletteProps) {
       document.body.style.overflow = previousOverflow;
       if (previousFocus?.isConnected) previousFocus.focus();
     };
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, returnFocusRef]);
 
   // Debounced live product search
   useEffect(() => {

@@ -108,7 +108,7 @@ export default function ContactPage() {
                     className="flex items-center gap-3 p-3 rounded-2xl hover:bg-secondary/50 transition-colors group"
                   >
                     <div className="w-10 h-10 rounded-lg bg-secondary border border-border flex items-center justify-center shrink-0 transition-colors group-hover:border-foreground/30">
-                      <contact.icon className="w-4 h-4 text-primary" />
+                      <contact.icon className="w-4 h-4 text-primary" aria-hidden="true" />
                     </div>
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-foreground">{contact.label}</p>

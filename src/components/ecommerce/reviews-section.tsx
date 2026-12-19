@@ -56,6 +56,7 @@ export function ReviewsSection({ reviews, avgRating, totalRatings }: Props) {
                   </div>
                   <div
                     className="flex gap-0.5"
+                    role="img"
                     aria-label={`${review.rating} out of 5 stars`}
                   >
                     {Array.from({ length: 5 }).map((_, i) => (

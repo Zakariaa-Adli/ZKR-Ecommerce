@@ -15,6 +15,7 @@ type Props = {
   productImage: string;
   productPrice: number;
   disabled?: boolean;
+  disabledLabel?: string;
 };
 
 export function AddToCartButton({
@@ -25,6 +26,7 @@ export function AddToCartButton({
   productImage,
   productPrice,
   disabled = false,
+  disabledLabel = 'Out of Stock',
 }: Props) {
   const addItem = useCartStore((state) => state.addItem);
   const requireAuth = useRequireAuth();
@@ -75,7 +77,7 @@ export function AddToCartButton({
         <ShoppingCart className="w-4 h-4 mr-2" />
       )}
 
-      {disabled ? 'Out of Stock' : 'Add to Cart'}
+      {disabled ? disabledLabel : 'Add to Cart'}
     </Button>
   );
 }

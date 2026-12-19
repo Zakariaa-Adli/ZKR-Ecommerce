@@ -343,7 +343,7 @@ export default async function HomePage() {
               {(testimonials as any[]).map((review) => (
                 <Card key={review.id} className="bg-background">
                   <CardContent className="pt-6 space-y-4">
-                    <div className="flex gap-1" aria-label={`${review.rating} out of 5 stars`}>
+                    <div className="flex gap-1" role="img" aria-label={`${review.rating} out of 5 stars`}>
                       {Array.from({ length: review.rating }).map((_, i) => (
                         <Star key={i} className="w-4 h-4 fill-warm text-warm" />
                       ))}

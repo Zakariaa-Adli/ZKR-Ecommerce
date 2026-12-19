@@ -152,7 +152,7 @@ export default async function ProductPage({ params }: Props) {
           {/* Rating */}
           {product.ratings.length > 0 ? (
             <div className="flex items-center gap-2.5">
-              <div className="flex gap-0.5" aria-label={`${product.avgRating.toFixed(1)} out of 5 stars`}>
+              <div className="flex gap-0.5" role="img" aria-label={`${product.avgRating.toFixed(1)} out of 5 stars`}>
                 {Array.from({ length: 5 }).map((_, i: number) => (
                   <Star
                     key={i}

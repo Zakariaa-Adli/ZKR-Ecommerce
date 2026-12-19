@@ -40,6 +40,7 @@ export function ProfileDropdown() {
   const user = session.user;
 
   const isAdmin = canAccessAdmin(user.role);
+  const initials = getInitials(user.name);
 
 
 
@@ -50,7 +51,11 @@ export function ProfileDropdown() {
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          aria-label={user.name ? `Account menu for ${user.name}` : 'Account menu'}
+          aria-label={
+            user.name
+              ? `Account menu for ${user.name} (${initials})`
+              : `Account menu (${initials})`
+          }
           className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         >
         <Avatar

@@ -114,6 +114,7 @@ export function ProductPurchasePanel({
           productImage={productImage}
           productPrice={effectivePrice}
           disabled={outOfStock || mustSelectVariant}
+          disabledLabel={mustSelectVariant ? 'Add to Cart' : 'Out of Stock'}
         />
 
         <BuyNowButton

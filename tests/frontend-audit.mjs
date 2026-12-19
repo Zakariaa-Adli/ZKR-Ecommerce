@@ -20,6 +20,14 @@ const ADMIN_PASSWORD =
 
 const failures = [];
 const checks = [];
+const expectedConsoleStatuses = new WeakMap();
+
+function expectConsoleStatus(page, status) {
+  if (!expectedConsoleStatuses.has(page)) {
+    expectedConsoleStatuses.set(page, new Set());
+  }
+  expectedConsoleStatuses.get(page).add(status);
+}
 
 function check(condition, message) {
   if (condition) {
@@ -37,6 +45,15 @@ function attachWatchers(page, label) {
     if (message.type() !== 'error') return;
     const text = message.text();
     if (text.includes('favicon')) return;
+    const expected = expectedConsoleStatuses.get(page);
+    if (
+      expected &&
+      Array.from(expected).some((status) =>
+        text.includes(`status of ${status}`)
+      )
+    ) {
+      return;
+    }
     failures.push(`[${label}] console error: ${text}`);
   });
   page.on('response', (response) => {
@@ -202,9 +219,7 @@ async function main() {
     );
 
     // Command palette: dialog semantics, focus trap, Escape and focus return.
-    const searchTrigger = page
-      .getByRole('button', { name: 'Search catalog' })
-      .first();
+    const searchTrigger = page.locator('[data-search-trigger="desktop"]').first();
     await searchTrigger.click();
     const commandDialog = page.getByRole('dialog', { name: 'Search catalog' });
     await commandDialog
@@ -238,9 +253,8 @@ async function main() {
     );
     check(
       await page.evaluate(() =>
-        (document.activeElement?.getAttribute('aria-label') || '').includes(
-          'Search catalog'
-        )
+        (document.activeElement?.getAttribute('data-search-trigger') || '') ===
+        'desktop'
       ),
       '[desktop] closing the command palette returns focus to its trigger'
     );
@@ -714,6 +728,7 @@ async function main() {
     );
 
     await adminPage.locator('#refund-amount').fill('300');
+    expectConsoleStatus(adminPage, 409);
     const [refundResponse] = await Promise.all([
       adminPage.waitForResponse(
         (response) =>

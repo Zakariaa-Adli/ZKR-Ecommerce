@@ -106,7 +106,7 @@ export function Footer() {
                     aria-label={social.label}
                     className="w-8 h-8 rounded-lg bg-secondary border border-border flex items-center justify-center text-muted-foreground hover:text-foreground hover:border-foreground/30 transition-colors"
                   >
-                    <Icon className="w-3.5 h-3.5" />
+                    <Icon className="w-3.5 h-3.5" aria-hidden="true" />
                   </a>
                 );
               })}
@@ -175,9 +175,11 @@ export function Footer() {
             {paymentIcons.map((Icon, i) => (
               <div
                 key={i}
+                role="img"
+                aria-label={['Visa', 'Mastercard', 'PayPal', 'Apple Pay'][i] || 'Payment method'}
                 className="h-7 w-10 rounded border border-border bg-background flex items-center justify-center text-muted-foreground"
               >
-                <Icon className="w-4 h-4" />
+                <Icon className="w-4 h-4" aria-hidden="true" />
               </div>
             ))}
           </div>

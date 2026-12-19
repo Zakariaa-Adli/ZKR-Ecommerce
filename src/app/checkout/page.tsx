@@ -581,10 +581,12 @@ export default function CheckoutPage() {
                 {paymentIcons.map(({ Icon, label }) => (
                   <div
                     key={label}
+                    role="img"
+                    aria-label={label}
                     title={label}
                     className="h-8 w-12 rounded-lg bg-secondary/60 border border-border/60 flex items-center justify-center text-muted-foreground"
                   >
-                    <Icon className="w-4 h-4" />
+                    <Icon className="w-4 h-4" aria-hidden="true" />
                   </div>
                 ))}
               </div>

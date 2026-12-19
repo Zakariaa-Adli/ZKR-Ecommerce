@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { ZkrMark } from '@/components/brand/zkr-mark';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Search, ShoppingCart, Menu, Heart, Sun, Moon, Scale } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { useSession } from 'next-auth/react';
@@ -36,6 +36,11 @@ export function Navbar() {
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isCommandOpen, setIsCommandOpen] = useState(false);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  const openCommandPalette = useCallback((trigger: HTMLElement | null) => {
+    returnFocusRef.current = trigger;
+    setIsCommandOpen(true);
+  }, []);
   const closeMobileMenu = useCallback(() => setIsMobileMenuOpen(false), []);
   const closeCommandPalette = useCallback(() => setIsCommandOpen(false), []);
 
@@ -58,13 +63,17 @@ export function Navbar() {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
         e.preventDefault();
-        setIsCommandOpen(true);
+        openCommandPalette(
+          document.activeElement instanceof HTMLElement
+            ? document.activeElement
+            : null
+        );
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [openCommandPalette]);
 
   return (
     <>
@@ -115,8 +124,9 @@ export function Navbar() {
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => setIsCommandOpen(true)}
-                aria-label="Search catalog"
+                data-search-trigger="desktop"
+                aria-keyshortcuts="Control+K Meta+K"
+                onClick={(e) => openCommandPalette(e.currentTarget)}
                 className="hidden sm:flex items-center gap-2 h-9 px-3 rounded-lg border border-border bg-secondary/50 text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
               >
                 <Search className="w-4 h-4" />
@@ -130,7 +140,8 @@ export function Navbar() {
                 variant="ghost"
                 size="icon"
                 className="sm:hidden h-9 w-9"
-                onClick={() => setIsCommandOpen(true)}
+                data-search-trigger="mobile"
+                onClick={(e) => openCommandPalette(e.currentTarget)}
                 aria-label="Search catalog"
               >
                 <Search className="w-[18px] h-[18px]" />
@@ -158,7 +169,14 @@ export function Navbar() {
                 className="relative hidden sm:inline-flex h-9 w-9"
                 asChild
               >
-                <Link href="/account/wishlist" aria-label="Wishlist">
+                <Link
+                  href="/account/wishlist"
+                  aria-label={
+                    wishlistCount > 0
+                      ? `Wishlist, ${wishlistCount} ${wishlistCount === 1 ? 'item' : 'items'}`
+                      : 'Wishlist'
+                  }
+                >
                   <Heart className="w-[18px] h-[18px]" />
                   {wishlistCount > 0 && (
                     <span className="absolute -top-0.5 -right-0.5 flex items-center justify-center h-4 min-w-[16px] px-1 rounded-full bg-primary text-[10px] font-semibold text-primary-foreground tabular-price">
@@ -174,7 +192,14 @@ export function Navbar() {
                 className="relative hidden sm:inline-flex h-9 w-9"
                 asChild
               >
-                <Link href="/compare" aria-label="Compare products">
+                <Link
+                  href="/compare"
+                  aria-label={
+                    compareCount > 0
+                      ? `Compare products, ${compareCount} ${compareCount === 1 ? 'item' : 'items'}`
+                      : 'Compare products'
+                  }
+                >
                   <Scale className="w-[18px] h-[18px]" />
                   {compareCount > 0 && (
                     <span className="absolute -top-0.5 -right-0.5 flex items-center justify-center h-4 min-w-[16px] px-1 rounded-full bg-primary text-[10px] font-semibold text-primary-foreground tabular-price">
@@ -190,7 +215,14 @@ export function Navbar() {
                 className="relative h-9 w-9"
                 asChild
               >
-                <Link href="/cart" aria-label="Shopping cart">
+                <Link
+                  href="/cart"
+                  aria-label={
+                    cartItemsCount > 0
+                      ? `Shopping cart, ${cartItemsCount} ${cartItemsCount === 1 ? 'item' : 'items'}`
+                      : 'Shopping cart'
+                  }
+                >
                   <ShoppingCart className="w-[18px] h-[18px]" />
                   {cartItemsCount > 0 && (
                     <span className="absolute -top-0.5 -right-0.5 flex items-center justify-center h-4 min-w-[16px] px-1 rounded-full bg-primary text-[10px] font-semibold text-primary-foreground tabular-price">
@@ -238,7 +270,11 @@ export function Navbar() {
 
       <MobileMenu isOpen={isMobileMenuOpen} onClose={closeMobileMenu} />
 
-      <CommandPalette isOpen={isCommandOpen} onClose={closeCommandPalette} />
+      <CommandPalette
+        isOpen={isCommandOpen}
+        onClose={closeCommandPalette}
+        returnFocusRef={returnFocusRef}
+      />
     </>
   );
 }
