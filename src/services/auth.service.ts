@@ -9,7 +9,7 @@ import {
   RegisterInput,
   passwordSchema,
 } from '@/lib/validations';
-import { sendVerificationEmail } from '@/lib/email';
+import { isEmailAccepted, sendVerificationEmail } from '@/lib/email';
 import { normalizeEmail } from '@/lib/auth-policy';
 import {
   createPurposeToken,
@@ -91,8 +91,14 @@ export async function registerUser(data: RegisterInput) {
     );
 
     // The account exists even when the email service is not configured, so
-    // report that state instead of claiming the email was sent.
-    return { success: true, userId: user.id, emailSent: emailResult.success };
+    // report that state instead of claiming the email was sent. Local dev
+    // outbox files are reported separately and never counted as sent email.
+    return {
+      success: true,
+      userId: user.id,
+      emailSent: isEmailAccepted(emailResult),
+      emailDevOutbox: emailResult.success === true && emailResult.devOutbox === true,
+    };
   } catch (error) {
     console.error('Register error:', error);
     return { success: false, error: 'Registration failed' };
@@ -176,7 +182,11 @@ export async function resendVerificationEmail(email: string) {
 
     const emailResult = await sendVerificationEmail(normalizedEmail, token);
 
-    return { success: true, emailSent: emailResult.success };
+    return {
+      success: true,
+      emailSent: isEmailAccepted(emailResult),
+      emailDevOutbox: emailResult.success === true && emailResult.devOutbox === true,
+    };
   } catch (error) {
     console.error('resendVerificationEmail error:', error);
     return { success: false, error: 'Could not resend the email' };

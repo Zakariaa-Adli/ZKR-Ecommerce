@@ -42,7 +42,15 @@ import {
   pruneRateLimitStore,
 } from '../src/lib/rate-limit-core';
 import { getClientIp } from '../src/lib/request-ip';
-import { escapeHtml } from '../src/lib/email';
+import {
+  deliverEmail,
+  describeEmailFailure,
+  escapeHtml,
+  isEmailAccepted,
+  isPlaceholderSender,
+  normalizeAppBaseUrl,
+  resolveEmailConfig,
+} from '../src/lib/email';
 import { validateEnv } from '../src/lib/env';
 import {
   canMarkOrderPaid,
@@ -753,4 +761,230 @@ test('admin allowlist does not include demo accounts', () => {
   for (const email of ['admin@zkrstore.com', 'customer@zkrstore.com', 'viewer@zkrstore.com']) {
     assert.equal(isAllowlistedAdmin(email), false, `${email} should not be allowlisted`);
   }
+});
+
+// ---------------------------------------------------------------------------
+// Email delivery configuration and safety
+// ---------------------------------------------------------------------------
+
+const silentEmailLogger = {
+  info() {},
+  warn() {},
+  error() {},
+};
+
+const productionEmailEnv = {
+  NODE_ENV: 'production',
+  RESEND_API_KEY: 're_test_key',
+  EMAIL_FROM: 'ZKR Store <noreply@zkrstore.com>',
+  NEXT_PUBLIC_APP_URL: 'https://zkr-ecommerce.vercel.app',
+};
+
+const emailOptions = {
+  to: 'customer@example.invalid',
+  subject: 'Verify your account',
+  html: '<p>Verify</p>',
+  text: 'Verify',
+};
+
+test('email is accepted only after the provider accepts the message', async () => {
+  let sent: Record<string, unknown> | null = null;
+  const provider = {
+    send: async (payload: Record<string, unknown>) => {
+      sent = payload;
+      return { data: { id: 'email_123' } };
+    },
+  };
+
+  const result = await deliverEmail(emailOptions, {
+    env: productionEmailEnv,
+    provider: provider as any,
+    logger: silentEmailLogger,
+  });
+
+  assert.equal(result.success, true);
+  assert.equal(result.devOutbox, undefined);
+  assert.equal(isEmailAccepted(result), true);
+  assert.ok(sent);
+  assert.equal((sent as any).from, productionEmailEnv.EMAIL_FROM);
+  assert.deepEqual((sent as any).to, [emailOptions.to]);
+});
+
+test('rejects a provider response for an unverified sender domain', async () => {
+  const provider = {
+    send: async () => ({
+      error: {
+        name: 'validation_error',
+        message: 'The zkrstore.com domain is not verified. Please, add and verify your domain',
+      },
+    }),
+  };
+
+  const result = await deliverEmail(emailOptions, {
+    env: productionEmailEnv,
+    provider: provider as any,
+    logger: silentEmailLogger,
+  });
+
+  assert.equal(result.success, false);
+  if (!result.success) {
+    assert.equal(result.code, 'provider_rejected');
+    assert.match(describeEmailFailure(result.error), /domain is not verified/);
+  }
+  assert.equal(isEmailAccepted(result), false);
+});
+
+test('rejects placeholder sender domains before calling the provider', async () => {
+  let called = false;
+  const provider = {
+    send: async () => {
+      called = true;
+      return { data: { id: 'should_not_happen' } };
+    },
+  };
+
+  const result = await deliverEmail(emailOptions, {
+    env: { ...productionEmailEnv, EMAIL_FROM: 'ZKR Store <noreply@yourdomain.com>' },
+    provider: provider as any,
+    logger: silentEmailLogger,
+  });
+
+  assert.equal(result.success, false);
+  if (!result.success) {
+    assert.equal(result.code, 'placeholder_sender');
+  }
+  assert.equal(called, false);
+  assert.equal(isPlaceholderSender('noreply@yourdomain.com'), true);
+  assert.equal(isPlaceholderSender('test@example.invalid'), true);
+  assert.equal(isPlaceholderSender('ZKR <onboarding@resend.dev>'), false);
+  assert.equal(isPlaceholderSender('ZKR <noreply@zkrstore.com>'), false);
+});
+
+test('fails clearly when email configuration is missing', async () => {
+  let called = false;
+  const provider = {
+    send: async () => {
+      called = true;
+      return { data: { id: 'should_not_happen' } };
+    },
+  };
+
+  const noKey = await deliverEmail(emailOptions, {
+    env: { ...productionEmailEnv, RESEND_API_KEY: '' },
+    provider: provider as any,
+    logger: silentEmailLogger,
+  });
+  assert.equal(noKey.success, false);
+  if (!noKey.success) assert.equal(noKey.code, 'not_configured');
+
+  const noFrom = await deliverEmail(emailOptions, {
+    env: { ...productionEmailEnv, EMAIL_FROM: '' },
+    provider: provider as any,
+    logger: silentEmailLogger,
+  });
+  assert.equal(noFrom.success, false);
+  if (!noFrom.success) assert.equal(noFrom.code, 'missing_from');
+
+  assert.equal(called, false);
+  assert.equal(isEmailAccepted(noKey), false);
+  assert.equal(isEmailAccepted(noFrom), false);
+});
+
+test('handles provider errors and redacts personal data from failure text', async () => {
+  const provider = {
+    send: async () => {
+      throw new Error(
+        'Request failed for owner@example.com with key re_secret123 and Bearer abc123'
+      );
+    },
+  };
+
+  const result = await deliverEmail(emailOptions, {
+    env: productionEmailEnv,
+    provider: provider as any,
+    logger: silentEmailLogger,
+  });
+
+  assert.equal(result.success, false);
+  if (!result.success) {
+    assert.equal(result.code, 'provider_error');
+    const text = describeEmailFailure(result.error);
+    assert.equal(text.includes('owner@example.com'), false);
+    assert.equal(text.includes('re_secret123'), false);
+    assert.equal(text.includes('abc123'), false);
+  }
+  assert.equal(isEmailAccepted(result), false);
+});
+
+test('uses the local outbox only in development and never counts it as sent', async () => {
+  let written: { dir: string; payload: any } | null = null;
+  const writeOutbox = async (dir: string, payload: any) => {
+    written = { dir, payload };
+    return '/tmp/dev-outbox.json';
+  };
+
+  const devResult = await deliverEmail(emailOptions, {
+    env: { NODE_ENV: 'development', NEXT_PUBLIC_APP_URL: 'http://localhost:3000' },
+    logger: silentEmailLogger,
+    writeOutbox,
+  });
+
+  assert.equal(devResult.success, true);
+  if (devResult.success) {
+    assert.equal(devResult.devOutbox, true);
+    assert.equal((devResult as any).outboxFile, '/tmp/dev-outbox.json');
+  }
+  assert.equal(isEmailAccepted(devResult), false);
+  const captured = written as { dir: string; payload: any } | null;
+  assert.ok(captured);
+  assert.equal(captured!.payload.subject, emailOptions.subject);
+  assert.deepEqual(captured!.payload.to, [emailOptions.to]);
+
+  const devConfig = resolveEmailConfig({ NODE_ENV: 'development' });
+  assert.equal(devConfig.devOutbox, true);
+
+  let prodWriteCalled = false;
+  const prodResult = await deliverEmail(emailOptions, {
+    env: {
+      NODE_ENV: 'production',
+      EMAIL_DEV_OUTBOX: 'true',
+      NEXT_PUBLIC_APP_URL: 'https://zkr-ecommerce.vercel.app',
+    },
+    logger: silentEmailLogger,
+    writeOutbox: async () => {
+      prodWriteCalled = true;
+      return '/tmp/should-not-exist.json';
+    },
+  });
+  assert.equal(prodResult.success, false);
+  if (!prodResult.success) assert.equal(prodResult.code, 'not_configured');
+  assert.equal(prodWriteCalled, false);
+
+  const vercelResult = await deliverEmail(emailOptions, {
+    env: {
+      NODE_ENV: 'development',
+      VERCEL: '1',
+      EMAIL_DEV_OUTBOX: 'true',
+      NEXT_PUBLIC_APP_URL: 'https://zkr-ecommerce.vercel.app',
+    },
+    logger: silentEmailLogger,
+    writeOutbox: async () => {
+      prodWriteCalled = true;
+      return '/tmp/should-not-exist.json';
+    },
+  });
+  assert.equal(vercelResult.success, false);
+  if (!vercelResult.success) assert.equal(vercelResult.code, 'not_configured');
+  assert.equal(prodWriteCalled, false);
+});
+
+test('normalizes the public app URL for verification and reset links', () => {
+  assert.equal(
+    normalizeAppBaseUrl('https://zkr-ecommerce.vercel.app/'),
+    'https://zkr-ecommerce.vercel.app'
+  );
+  assert.equal(normalizeAppBaseUrl('http://localhost:3000'), 'http://localhost:3000');
+  assert.equal(normalizeAppBaseUrl(''), null);
+  assert.equal(normalizeAppBaseUrl('zkr-ecommerce.vercel.app'), null);
+  assert.equal(normalizeAppBaseUrl('ftp://example.com'), null);
 });

@@ -26,6 +26,9 @@ yarn-error.log*
 .env*.local
 .env
 
+# local development email outbox (contains dev-only links/tokens)
+/.dev-mail-outbox/
+
 # vercel
 .vercel
 

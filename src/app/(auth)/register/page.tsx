@@ -35,9 +35,11 @@ export default function RegisterPage() {
       if (result.success) {
         if (result.emailSent) {
           toast.success('Account created! Please check your email to verify.');
+        } else if (result.emailDevOutbox) {
+          toast.message('Account created. Development mode: the verification link was saved to the local dev outbox instead of being emailed.');
         } else {
           toast.warning(
-            'Account created, but the verification email could not be sent. Please use "Resend verification email" below or contact support.'
+            'Account created, but the verification email could not be sent. Email delivery is not available right now. Please use "Resend verification email" below or contact support.'
           );
         }
         router.push('/verify-email');

@@ -74,8 +74,12 @@ function VerifyEmailInner() {
         return;
       }
       if (result.emailSent === false) {
+        if (result.emailDevOutbox) {
+          toast.message('Development mode: a new verification link was saved to the local dev outbox instead of being emailed.');
+          return;
+        }
         toast.warning(
-          'We could not send the verification email right now. Please try again later.'
+          'We could not send the verification email right now. Email delivery is not available. Please try again later.'
         );
         return;
       }
@@ -123,7 +127,7 @@ function VerifyEmailInner() {
               <>
                 <CardTitle className="text-2xl font-bold">Verification failed</CardTitle>
                 <CardDescription>
-                  This link is invalid or expired, or it was already used. Enter your email below to receive a new link.
+                  This link is invalid or expired, or it was already used. Enter your email below to request a new link.
                 </CardDescription>
               </>
             )}
@@ -132,7 +136,7 @@ function VerifyEmailInner() {
               <>
                 <CardTitle className="text-2xl font-bold">Missing verification link</CardTitle>
                 <CardDescription>
-                  This page needs a verification token to continue. Enter your email below to receive a new link.
+                  This page needs a verification token to continue. Enter your email below to request a new link.
                 </CardDescription>
               </>
             )}

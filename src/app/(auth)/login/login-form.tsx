@@ -121,8 +121,12 @@ export default function LoginPage({
       }
 
       if (result.emailSent === false) {
+        if (result.emailDevOutbox) {
+          toast.message('Development mode: a new verification link was saved to the local dev outbox instead of being emailed.');
+          return;
+        }
         toast.warning(
-          'We could not send the verification email right now. Please try again later.'
+          'We could not send the verification email right now. Email delivery is not available. Please try again later.'
         );
         return;
       }

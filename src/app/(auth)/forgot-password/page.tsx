@@ -92,9 +92,9 @@ export default function ForgotPasswordPage() {
                     <CheckCircle2 className="w-7 h-7 text-success" />
                   </div>
                   <div className="space-y-1.5">
-                    <p className="font-semibold">Check your inbox</p>
+                    <p className="font-semibold">Reset request received</p>
                     <p className="text-sm text-muted-foreground">
-                      If an account exists for <span className="font-medium text-foreground">{getValues('email')}</span>, a reset link is on its way. The link expires in 1 hour.
+                      If an account exists for <span className="font-medium text-foreground">{getValues('email')}</span> and email delivery is available, a reset link will be sent. The link expires in 1 hour.
                     </p>
                   </div>
                   <Button variant="outline" className="w-full" onClick={() => setSent(false)}>
