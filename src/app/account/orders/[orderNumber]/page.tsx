@@ -68,6 +68,16 @@ export default async function OrderDetailPage({
         </div>
       )}
 
+      {order.paymentMethod === 'demo' && (
+        <div className="relative mb-6 rounded-xl border border-primary/30 bg-primary/5 p-4 text-sm text-foreground">
+          <span className="font-medium">Demo order — no payment was charged.</span>{' '}
+          <span className="text-muted-foreground">
+            This order is stored in your account and the store admin for
+            demonstration purposes. Its payment status stays unpaid.
+          </span>
+        </div>
+      )}
+
       {order.paymentStatus === 'PENDING' && order.status === 'PENDING' && (
         <div className="relative mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/60 bg-card p-4">
           <p className="text-sm text-muted-foreground">

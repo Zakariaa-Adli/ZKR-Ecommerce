@@ -31,7 +31,7 @@ export type AdminFulfillmentDecision =
  * cannot be changed through this generic action.
  */
 export function validateAdminFulfillmentTransition(
-  order: { status: string; paymentStatus: string },
+  order: { status: string; paymentStatus: string; paymentMethod?: string | null },
   nextStatus: string
 ): AdminFulfillmentDecision {
   if (
@@ -42,9 +42,14 @@ export function validateAdminFulfillmentTransition(
     return { ok: false, reason: 'TARGET_NOT_FULFILLMENT_STATUS' };
   }
 
-  if (
-    !['PAID', 'PARTIALLY_REFUNDED'].includes(order.paymentStatus)
-  ) {
+  // Paid orders can always move through fulfillment. Explicitly labeled demo
+  // orders (paymentMethod = 'demo', paymentStatus = 'PENDING') are the only
+  // unpaid orders allowed to move, so a demonstration order can be tracked to
+  // delivery without ever pretending it was paid.
+  const isPaid = ['PAID', 'PARTIALLY_REFUNDED'].includes(order.paymentStatus);
+  const isDemoOrder =
+    order.paymentMethod === 'demo' && order.paymentStatus === 'PENDING';
+  if (!isPaid && !isDemoOrder) {
     return { ok: false, reason: 'ORDER_NOT_PAID' };
   }
 

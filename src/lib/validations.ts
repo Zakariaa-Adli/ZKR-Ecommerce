@@ -30,6 +30,16 @@ export const productAdminSchema = z.object({
 export type ProductAdminInput = z.output<typeof productAdminSchema>;
 export type ProductAdminFormInput = z.input<typeof productAdminSchema>;
 
+export const categoryAdminSchema = z.object({
+  name: z.string().trim().min(2, 'Name is required').max(80, 'Name is too long'),
+  description: z.string().trim().max(500, 'Description is too long').optional().or(z.literal('')),
+  sortOrder: z.coerce.number().int().min(0, 'Sort order cannot be negative').max(9999),
+  isActive: z.boolean().default(true),
+});
+
+export type CategoryAdminInput = z.output<typeof categoryAdminSchema>;
+export type CategoryAdminFormInput = z.input<typeof categoryAdminSchema>;
+
 export const updateProfileSchema = z.object({
   firstName: z.string().min(1, 'First name is required'),
   lastName: z.string().min(1, 'Last name is required'),

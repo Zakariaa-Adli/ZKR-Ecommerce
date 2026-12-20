@@ -157,31 +157,60 @@ export function escapeHtml(value: string): string {
 
 export function sanitizeFailureText(value: string): string {
   return value
-    .replace(/re_[A-Za-z0-9_-]+/g, '[redacted-key]')
+    .replace(/\b(?:re|sk|rk|pk)_[A-Za-z0-9_-]+/g, '[redacted-key]')
     .replace(/Bearer\s+\S+/gi, 'Bearer [redacted]')
     .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[redacted-email]')
     .slice(0, 300);
 }
 
 export function describeEmailFailure(error: unknown): string {
+  // Provider error messages can contain recipient addresses, API keys or
+  // raw response bodies. Logs only ever get a short, allowlisted code/name.
   if (!error || typeof error !== 'object') {
-    return typeof error === 'string' ? sanitizeFailureText(error) : 'UnknownError';
+    return 'UnknownError';
   }
   const record = error as {
     name?: unknown;
     code?: unknown;
-    message?: unknown;
+    safeDescription?: unknown;
   };
-  if (typeof record.message === 'string' && record.message.length > 0) {
-    return sanitizeFailureText(record.message);
+  // deliverEmail wraps provider failures in a sanitized description so logs
+  // keep the useful reason (for example an unverified sender domain) without
+  // exposing raw provider payloads.
+  if (typeof record.safeDescription === 'string' && record.safeDescription.trim()) {
+    return sanitizeFailureText(record.safeDescription.trim());
   }
-  if (typeof record.code === 'string') {
-    return sanitizeFailureText(record.code);
-  }
-  if (typeof record.name === 'string') {
-    return sanitizeFailureText(record.name);
-  }
-  return 'UnknownError';
+  const safeToken = (value: unknown): string | null => {
+    if (typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    if (!trimmed || !/^[A-Za-z0-9_.-]{1,80}$/.test(trimmed)) return null;
+    return trimmed;
+  };
+  return safeToken(record.code) ?? safeToken(record.name) ?? 'UnknownError';
+}
+
+function wrapProviderFailure(error: unknown): {
+  name: string;
+  safeDescription: string;
+} {
+  const record =
+    error && typeof error === 'object'
+      ? (error as { message?: unknown; code?: unknown; name?: unknown })
+      : null;
+  const raw =
+    typeof error === 'string'
+      ? error
+      : record && typeof record.message === 'string' && record.message.trim()
+        ? record.message
+        : record && typeof record.code === 'string'
+          ? record.code
+          : record && typeof record.name === 'string'
+            ? record.name
+            : 'Provider error';
+  return {
+    name: 'EmailProviderError',
+    safeDescription: sanitizeFailureText(raw),
+  };
 }
 
 export async function writeDevOutboxFile(
@@ -296,7 +325,11 @@ export async function deliverEmail(
         provider: 'resend',
         errorCode: describeEmailFailure(error),
       });
-      return { success: false, error, code: 'provider_rejected' };
+      return {
+        success: false,
+        error: wrapProviderFailure(error),
+        code: 'provider_rejected',
+      };
     }
 
     return { success: true, data };
@@ -305,7 +338,11 @@ export async function deliverEmail(
       provider: 'resend',
       errorCode: describeEmailFailure(error),
     });
-    return { success: false, error, code: 'provider_error' };
+    return {
+      success: false,
+      error: wrapProviderFailure(error),
+      code: 'provider_error',
+    };
   }
 }
 

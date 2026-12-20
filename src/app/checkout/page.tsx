@@ -84,6 +84,7 @@ export default function CheckoutPage() {
   const [hydrated, setHydrated] = useState(false);
   const [loading, setLoading] = useState(false);
   const [conflictNotice, setConflictNotice] = useState(false);
+  const [demoAvailable, setDemoAvailable] = useState(false);
 
   useEffect(() => {
     setHydrated(true);
@@ -209,6 +210,17 @@ export default function CheckoutPage() {
         return;
       }
 
+      // Stripe is not usable in this deployment. Keep the idempotency key
+      // and reveal the clearly labeled unpaid demo checkout option instead.
+      if (result?.code === 'stripe_mode_invalid') {
+        setDemoAvailable(true);
+        setConflictNotice(false);
+        toast.message(
+          'Card payment is unavailable right now. You can place a demo order without payment.'
+        );
+        return;
+      }
+
       // Network timeouts and uncertain CREATING responses keep the same key so
       // the next submit resolves the existing attempt. Only a terminal outcome
       // starts a fresh checkout key.
@@ -221,6 +233,73 @@ export default function CheckoutPage() {
     } catch (err) {
       console.error(err);
       toast.error('Something went wrong. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const onSubmitDemo = async (data: CheckoutForm) => {
+    if (items.length === 0) return;
+
+    setLoading(true);
+
+    try {
+      const idempotencyKey = await getOrCreateCheckoutIdempotencyKeyForItems(
+        items.map((item) => ({
+          productId: item.productId,
+          variantId: item.variantId,
+          quantity: item.quantity,
+        }))
+      );
+
+      const res = await fetch('/api/checkout/demo', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': idempotencyKey,
+        },
+        body: JSON.stringify({
+          items: items.map((item) => ({
+            productId: item.productId,
+            variantId: item.variantId,
+            quantity: item.quantity,
+          })),
+          shippingAddress: {
+            fullName: data.fullName,
+            email: data.email,
+            phone: data.phone,
+            address: data.address,
+            city: data.city,
+            postalCode: data.postalCode,
+          },
+        }),
+      });
+
+      const result = await res.json().catch(() => ({}));
+
+      if (res.ok && result?.orderNumber) {
+        await clearCheckoutIdempotencyKey();
+        setConflictNotice(false);
+        setDemoAvailable(false);
+        clearCart();
+        window.location.href = `/checkout/success?order=${encodeURIComponent(
+          result.orderNumber
+        )}&demo=1`;
+        return;
+      }
+
+      if (result?.code === 'idempotency_conflict') {
+        setConflictNotice(true);
+        toast.error(
+          result?.error || 'This checkout key was used with different details.'
+        );
+        return;
+      }
+
+      toast.error(result?.error || 'Could not place the demo order. Please try again.');
+    } catch (err) {
+      console.error(err);
+      toast.error('Could not place the demo order. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -269,7 +348,9 @@ export default function CheckoutPage() {
       <div className="mb-8 pb-6 border-b border-border">
         <h1 className="font-editorial text-4xl text-foreground">Checkout</h1>
         <p className="text-muted-foreground text-sm mt-1">
-          Enter your shipping details before continuing to Stripe payment.
+          {demoAvailable
+            ? 'Enter your shipping details to place a demo order. No payment will be charged.'
+            : 'Enter your shipping details before continuing to Stripe payment.'}
         </p>
       </div>
 
@@ -501,6 +582,43 @@ export default function CheckoutPage() {
               </div>
             )}
 
+            {demoAvailable && (
+              <div
+                role="status"
+                className="rounded-xl border border-primary/30 bg-primary/5 p-4 space-y-3"
+              >
+                <p className="font-medium text-foreground">
+                  Demo checkout available — no payment
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  Card payments are not enabled on this deployment right now.
+                  You can place a clearly labeled demo order using the details
+                  above. No money is charged. The order is saved unpaid in your
+                  account and can be tracked here and in the store admin.
+                </p>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="lg"
+                  className="w-full"
+                  disabled={loading}
+                  onClick={handleSubmit(onSubmitDemo)}
+                >
+                  {loading ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Placing demo order...
+                    </>
+                  ) : (
+                    <>
+                      <ShieldCheck className="w-4 h-4" />
+                      Place demo order (no payment)
+                    </>
+                  )}
+                </Button>
+              </div>
+            )}
+
             <Button
               type="submit"
               size="xl"
@@ -518,10 +636,11 @@ export default function CheckoutPage() {
               )}
             </Button>
 
-            <p className="text-center text-xs text-muted-foreground flex items-center justify-center gap-1.5">
-              <Lock className="w-3 h-3" />
-              Payment is completed on Stripe&apos;s secure, PCI-compliant checkout page.
-            </p>
+                        {!demoAvailable && (
+              <p className="text-center text-xs text-muted-foreground flex items-center justify-center gap-1.5">
+                <Lock className="w-3 h-3" /> Payment is completed on Stripe&apos;s secure, PCI-compliant checkout page.
+              </p>
+            )}
           </form>
         </div>
 
@@ -577,24 +696,32 @@ export default function CheckoutPage() {
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                {paymentIcons.map(({ Icon, label }) => (
-                  <div
-                    key={label}
-                    role="img"
-                    aria-label={label}
-                    title={label}
-                    className="h-8 w-12 rounded-lg bg-secondary/60 border border-border/60 flex items-center justify-center text-muted-foreground"
-                  >
-                    <Icon className="w-4 h-4" aria-hidden="true" />
+              {!demoAvailable ? (
+                <>
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    {paymentIcons.map(({ Icon, label }) => (
+                      <div
+                        key={label}
+                        role="img"
+                        aria-label={label}
+                        title={label}
+                        className="h-8 w-12 rounded-lg bg-secondary/60 border border-border/60 flex items-center justify-center text-muted-foreground"
+                      >
+                        <Icon className="w-4 h-4" aria-hidden="true" />
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
 
-              <p className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground pt-1">
-                <Lock className="w-3 h-3" />
-                Secure Stripe Checkout
-              </p>
+                  <p className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground pt-1">
+                    <Lock className="w-3 h-3" />
+                    Secure Stripe Checkout
+                  </p>
+                </>
+              ) : (
+                <p className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground pt-1">
+                  <ShieldCheck className="w-3 h-3" /> Demo order — no payment collected
+                </p>
+              )}
             </CardContent>
           </Card>
         </div>

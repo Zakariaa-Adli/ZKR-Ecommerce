@@ -8,18 +8,8 @@ import {
   Package,
   ShoppingCart,
   Users,
-  Percent,
-  Star,
-  BarChart3,
-  Settings,
-  FileText,
-  Image as ImageIcon,
-  Bell,
-  Mail,
-  Database,
-  Shield,
   Layers,
-  Boxes,
+  Database,
   X,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -39,7 +29,6 @@ const menuItems: Array<{ title: string; items: MenuItem[] }> = [
     title: 'Overview',
     items: [
       { href: '/admin', label: 'Dashboard', icon: LayoutDashboard, permission: 'analytics:read' },
-      { href: '/admin/analytics', label: 'Analytics', icon: BarChart3, permission: 'analytics:read' },
     ],
   },
   {
@@ -47,9 +36,7 @@ const menuItems: Array<{ title: string; items: MenuItem[] }> = [
     items: [
       { href: '/admin/products', label: 'Products', icon: Package, permission: 'catalog:read' },
       { href: '/admin/categories', label: 'Categories', icon: Layers, permission: 'catalog:read' },
-      { href: '/admin/brands', label: 'Brands', icon: Boxes, permission: 'catalog:read' },
       { href: '/admin/inventory', label: 'Inventory', icon: Database, permission: 'catalog:read' },
-      { href: '/admin/media', label: 'Media', icon: ImageIcon, permission: 'catalog:read' },
     ],
   },
   {
@@ -57,27 +44,6 @@ const menuItems: Array<{ title: string; items: MenuItem[] }> = [
     items: [
       { href: '/admin/orders', label: 'Orders', icon: ShoppingCart, permission: 'orders:read' },
       { href: '/admin/customers', label: 'Customers', icon: Users, permission: 'customers:read' },
-      { href: '/admin/coupons', label: 'Coupons', icon: Percent, permission: 'catalog:write' },
-      { href: '/admin/reviews', label: 'Reviews', icon: Star, permission: 'catalog:write' },
-    ],
-  },
-  {
-    title: 'Content',
-    items: [
-      { href: '/admin/pages', label: 'Pages', icon: FileText, permission: 'users:manage' },
-      { href: '/admin/blog', label: 'Blog', icon: FileText, permission: 'users:manage' },
-      { href: '/admin/newsletter', label: 'Newsletter', icon: Mail, permission: 'users:manage' },
-      { href: '/admin/messages', label: 'Messages', icon: Mail, permission: 'users:manage' },
-    ],
-  },
-  {
-    title: 'System',
-    items: [
-      { href: '/admin/employees', label: 'Employees', icon: Users, permission: 'users:manage' },
-      { href: '/admin/roles', label: 'Roles', icon: Shield, permission: 'roles:manage' },
-      { href: '/admin/settings', label: 'Settings', icon: Settings, permission: 'users:manage' },
-      { href: '/admin/logs', label: 'Logs', icon: FileText, permission: 'users:manage' },
-      { href: '/admin/notifications', label: 'Notifications', icon: Bell, permission: 'users:manage' },
     ],
   },
 ];

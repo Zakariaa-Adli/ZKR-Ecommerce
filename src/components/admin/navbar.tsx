@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Bell, Search, Menu } from 'lucide-react';
+import { Search, Menu } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ProfileDropdown } from '@/components/layout/profile-dropdown';
@@ -40,11 +40,6 @@ export function AdminNavbar() {
         </div>
 
         <div className="flex items-center gap-2">
-          <Button variant="ghost" size="icon" asChild aria-label="Notifications">
-            <a href="/admin/notifications">
-              <Bell className="w-5 h-5" />
-            </a>
-          </Button>
           <ProfileDropdown />
         </div>
       </div>

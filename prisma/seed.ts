@@ -131,6 +131,39 @@ async function main() {
     );
   }
 
+  // Optional dedicated demo admin (ADMIN role, never SUPER_ADMIN). It has its
+  // own password variable so it can be rotated independently of the customer
+  // and viewer demo accounts.
+  const demoAdminPassword = process.env.SEED_DEMO_ADMIN_PASSWORD;
+  if (demoUsersEnabled && demoAdminPassword) {
+    const demoAdminPasswordHash = await bcrypt.hash(demoAdminPassword, 12);
+
+    await prisma.user.upsert({
+      where: { email: 'demo-admin@zkrstore.com' },
+      update: {
+        password: demoAdminPasswordHash,
+        emailVerified: new Date(),
+        status: 'active',
+        deletedAt: null,
+      },
+      create: {
+        email: 'demo-admin@zkrstore.com',
+        name: 'Demo Admin',
+        firstName: 'Demo',
+        lastName: 'Admin',
+        password: demoAdminPasswordHash,
+        role: 'ADMIN',
+        emailVerified: new Date(),
+      },
+    });
+
+    console.log('✅ Demo admin account ready (role ADMIN).');
+  } else {
+    console.warn(
+      '⚠️  Skipping demo admin seed. Set SEED_DEMO_USERS=true and SEED_DEMO_ADMIN_PASSWORD to create it.'
+    );
+  }
+
   // Categories — the original 5 plus every category used by the shared
   // demo product catalog (src/lib/demo-products.ts), so seeded real
   // products and the catalog use exactly the same category taxonomy.

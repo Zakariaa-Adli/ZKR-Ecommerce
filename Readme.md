@@ -40,8 +40,19 @@ A modern full-stack e-commerce platform for browsing products, managing carts, a
 ### Demo Accounts
 
 Demo credentials are not published. The local seed creates an admin only when
-`SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` are set. Optional demo customer and
-viewer accounts require `SEED_DEMO_USERS=true` and `SEED_DEMO_PASSWORD`.
+`SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` are set. Optional demo accounts
+require `SEED_DEMO_USERS=true`:
+
+- `SEED_DEMO_PASSWORD` creates/updates `customer@zkrstore.com` and
+  `viewer@zkrstore.com`.
+- `SEED_DEMO_ADMIN_PASSWORD` creates/updates `demo-admin@zkrstore.com` with
+  role `ADMIN` (never `SUPER_ADMIN`).
+
+On the deployed portfolio site the same demo accounts are provisioned with
+`scripts/setup-demo-accounts.mjs`; passwords live only in environment variables
+or the gitignored `.env.demo.local` file. See [docs/DEMO_GUIDE.md](docs/DEMO_GUIDE.md)
+for the demo customer and demo admin walkthrough, checkout fallback behavior and
+known limitations.
 
 ---
 

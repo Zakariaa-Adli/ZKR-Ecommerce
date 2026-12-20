@@ -15,15 +15,20 @@ export function OrderStatusControl({
   orderNumber,
   status,
   paymentStatus,
+  paymentMethod,
 }: {
   orderNumber: string;
   status: string;
   paymentStatus: string;
+  paymentMethod?: string;
 }) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
 
-  const allowed = ['PAID', 'PARTIALLY_REFUNDED'].includes(paymentStatus)
+  const canFulfill =
+    ['PAID', 'PARTIALLY_REFUNDED'].includes(paymentStatus) ||
+    (paymentMethod === 'demo' && paymentStatus === 'PENDING');
+  const allowed = canFulfill
     ? ADMIN_FULFILLMENT_TRANSITIONS[status] ?? []
     : [];
 

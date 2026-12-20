@@ -68,6 +68,7 @@ export default async function AdminOrderDetailPage({
             orderNumber={order.orderNumber}
             status={order.status}
             paymentStatus={order.paymentStatus}
+            paymentMethod={order.paymentMethod}
           />
         )}
       </div>
@@ -283,6 +284,16 @@ export default async function AdminOrderDetailPage({
               <div className="flex justify-between text-muted-foreground">
                 <span>Tax</span>
                 <span className="text-foreground">{formatPrice(Number(order.tax))}</span>
+              </div>
+              <div className="flex justify-between text-muted-foreground">
+                <span>Payment method</span>
+                <span className="text-foreground">
+                  {order.paymentMethod === 'demo'
+                    ? 'Demo order (no charge)'
+                    : order.paymentMethod === 'card'
+                      ? 'Card (Stripe)'
+                      : order.paymentMethod}
+                </span>
               </div>
               <div className="border-t border-border pt-3 flex justify-between items-baseline">
                 <span className="font-semibold text-foreground">Total</span>
