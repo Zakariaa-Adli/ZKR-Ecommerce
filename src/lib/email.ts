@@ -1,9 +1,20 @@
 import { Resend } from 'resend';
 import { createStructuredLogger } from './structured-logger';
 
-const resend = process.env.RESEND_API_KEY
-  ? new Resend(process.env.RESEND_API_KEY)
-  : null;
+const resendApiKey = process.env.RESEND_API_KEY?.trim();
+const resend = resendApiKey ? new Resend(resendApiKey) : null;
+
+function appBaseUrl(): string | null {
+  const raw = (process.env.NEXT_PUBLIC_APP_URL || '').trim();
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+    return raw.replace(/\/+$/, '');
+  } catch {
+    return null;
+  }
+}
 
 type EmailOptions = {
   to: string | string[];
@@ -47,11 +58,17 @@ export async function sendEmail({ to, subject, html, text, replyTo }: EmailOptio
     return { success: false, error: 'Email service not configured' };
   }
 
+  const from = process.env.EMAIL_FROM?.trim();
+  if (!from) {
+    emailLogger.error('email.missing_from_address', { provider: 'resend' });
+    return { success: false, error: 'EMAIL_FROM is not configured' };
+  }
+
   try {
     const safeSubject = subject.replace(/[\r\n]+/g, ' ').trim();
 
     const { data, error } = await resend.emails.send({
-      from: process.env.EMAIL_FROM || 'ZKR E-Commerce <noreply@zkrstore.com>',
+      from,
       to: Array.isArray(to) ? to : [to],
       subject: safeSubject,
       html,
@@ -72,7 +89,7 @@ export async function sendEmail({ to, subject, html, text, replyTo }: EmailOptio
 }
 
 export async function sendVerificationEmail(email: string, token: string) {
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL || '';
+  const appUrl = appBaseUrl();
   if (!appUrl) {
     emailLogger.error('email.missing_app_url', { provider: 'resend' });
     return { success: false, error: 'NEXT_PUBLIC_APP_URL is not configured' };
@@ -98,7 +115,12 @@ export async function sendVerificationEmail(email: string, token: string) {
 }
 
 export async function sendPasswordResetEmail(email: string, token: string) {
-  const url = `${process.env.NEXT_PUBLIC_APP_URL}/reset-password?token=${encodeURIComponent(token)}`;
+  const appUrl = appBaseUrl();
+  if (!appUrl) {
+    emailLogger.error('email.missing_app_url', { provider: 'resend' });
+    return { success: false, error: 'NEXT_PUBLIC_APP_URL is not configured' };
+  }
+  const url = `${appUrl}/reset-password?token=${encodeURIComponent(token)}`;
 
   return sendEmail({
     to: email,

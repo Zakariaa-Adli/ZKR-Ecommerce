@@ -120,10 +120,14 @@ export default function LoginPage({
         return;
       }
 
+      if (result.emailSent === false) {
+        toast.warning(
+          'We could not send the verification email right now. Please try again later.'
+        );
+        return;
+      }
       toast.success(
-        result.emailSent
-          ? 'If this account needs verification, a new link is on its way.'
-          : 'Email delivery is not configured. Please contact support.'
+        'If this account needs verification, a new verification link is on its way.'
       );
     } catch {
       toast.error('Could not resend the email');
