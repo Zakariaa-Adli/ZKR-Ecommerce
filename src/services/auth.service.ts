@@ -176,7 +176,18 @@ export async function resendVerificationEmail(email: string) {
 
     const emailResult = await sendVerificationEmail(normalizedEmail, token);
 
-    return { success: true, emailSent: emailResult.success };
+    let tempDiagnostic: string | null = null;
+    if (!emailResult.success) {
+      const raw: any = emailResult.error;
+      tempDiagnostic =
+        typeof raw === 'string'
+          ? raw
+          : raw && typeof raw === 'object'
+            ? [raw.name, raw.message].filter(Boolean).join(': ')
+            : 'unknown';
+    }
+
+    return { success: true, emailSent: emailResult.success, tempDiagnostic };
   } catch (error) {
     console.error('resendVerificationEmail error:', error);
     return { success: false, error: 'Could not resend the email' };
