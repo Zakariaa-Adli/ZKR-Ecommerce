@@ -627,10 +627,12 @@ export default function CheckoutPage() {
               loading={loading}
             >
               {loading ? (
-                'Redirecting to secure payment...'
+                demoAvailable
+                  ? 'Placing demo order...'
+                  : 'Redirecting to secure payment...'
               ) : (
                 <>
-                  Continue to Secure Payment
+                  {demoAvailable ? 'Try card payment again' : 'Continue to Secure Payment'}
                   <ArrowRight className="w-5 h-5 transition-transform group-hover:translate-x-1" />
                 </>
               )}

@@ -219,7 +219,7 @@ export default function CartPage() {
 
               <p className="flex items-center gap-1.5 text-xs text-muted-foreground pt-1">
                 <Lock className="w-3.5 h-3.5" />
-                Secure checkout via Stripe
+                Secure checkout
               </p>
             </CardContent>
 

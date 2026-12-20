@@ -80,7 +80,9 @@ export async function executeDemoCheckout(input: {
         // Serialize retries of the same checkout key so a double submit
         // cannot create two demo orders. The lock is released on commit.
         const lockKey = `demo-checkout:${input.userId}:${input.idempotencyKey}`;
-        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+        // The lock function returns void, which Prisma cannot deserialize;
+        // the CTE executes the lock and the outer query returns an integer.
+        await tx.$queryRaw`WITH lock AS (SELECT pg_advisory_xact_lock(hashtext(${lockKey}))) SELECT 1 AS locked`;
 
         const existing = await tx.order.findFirst({
           where: {
