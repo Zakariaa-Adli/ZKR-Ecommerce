@@ -229,7 +229,7 @@ export default async function AdminDashboard() {
         <Card>
           <CardHeader>
             <CardTitle>Top Products</CardTitle>
-            <CardDescription>Best selling by units sold</CardDescription>
+            <CardDescription>Most ordered products (all orders)</CardDescription>
           </CardHeader>
           <CardContent>
             <TopProducts products={topProducts} />

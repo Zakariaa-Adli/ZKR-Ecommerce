@@ -217,7 +217,7 @@ export default async function ProductPage({ params }: Props) {
               {
                 icon: Shield,
                 label: 'Secure payment',
-                desc: 'Stripe checkout',
+                desc: 'Secure checkout',
               },
               {
                 icon: RefreshCw,

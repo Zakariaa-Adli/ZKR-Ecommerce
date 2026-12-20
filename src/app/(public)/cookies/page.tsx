@@ -37,7 +37,7 @@ export default function CookiesPage() {
         {
           heading: '4. Third-Party Cookies',
           body: (
-            <p>Some cookies are set by third-party services we use, such as our payment processor (Stripe), to support secure checkout and fraud prevention.</p>
+            <p>When card payments are enabled, some cookies are set by third-party services we use, such as our payment processor (Stripe), to support secure checkout and fraud prevention.</p>
           ),
         },
         {

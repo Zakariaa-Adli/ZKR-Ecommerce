@@ -12,7 +12,7 @@ export function TopProducts({ products }: { products: TopProductRow[] }) {
   if (products.length === 0) {
     return (
       <p className="text-sm text-muted-foreground text-center py-8">
-        No sales data yet.
+        No orders yet.
       </p>
     );
   }
@@ -26,7 +26,7 @@ export function TopProducts({ products }: { products: TopProductRow[] }) {
           </div>
           <div className="flex-1 min-w-0">
             <p className="text-sm font-medium truncate">{product.name}</p>
-            <p className="text-xs text-muted-foreground">{product.sales} sold</p>
+            <p className="text-xs text-muted-foreground">{product.sales} ordered</p>
           </div>
           <p className="text-sm font-semibold shrink-0">{formatPrice(product.revenue)}</p>
         </div>

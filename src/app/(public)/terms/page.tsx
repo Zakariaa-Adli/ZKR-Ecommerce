@@ -30,7 +30,7 @@ export default function TermsPage() {
         {
           heading: '3. Payment',
           body: (
-            <p>Payment is processed securely at checkout through Stripe. By placing an order, you authorize us to charge your selected payment method for the total order amount, including applicable taxes and shipping.</p>
+            <p>Card payments, when enabled, are processed securely at checkout through Stripe. If card payments are unavailable, checkout offers a clearly labeled demo order with no payment. By placing a paid order, you authorize us to charge your selected payment method for the total order amount, including applicable taxes and shipping.</p>
           ),
         },
         {

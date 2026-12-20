@@ -12,7 +12,7 @@ const faqs = [
   },
   {
     question: 'What payment methods do you accept?',
-    answer: 'We accept all major credit and debit cards (Visa, Mastercard), plus PayPal, Apple Pay, and Google Pay through our secure Stripe checkout.',
+    answer: 'Card payments are processed through Stripe when enabled. If card payments are unavailable, checkout offers a clearly labeled demo order with no payment.',
   },
   {
     question: 'How long does shipping take?',
@@ -36,7 +36,7 @@ const faqs = [
   },
   {
     question: 'Is my payment information secure?',
-    answer: 'Yes. All payments are processed through Stripe, a PCI-compliant payment processor. We never store your full card details on our servers.',
+    answer: 'Yes. Card payments, when enabled, are processed through Stripe, a PCI-compliant payment processor. Demo orders collect no payment. We never store your full card details on our servers.',
   },
 ];
 

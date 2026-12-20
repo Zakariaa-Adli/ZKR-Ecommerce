@@ -15,10 +15,6 @@ import {
   SiX,
   SiWhatsapp,
   SiGithub,
-  SiVisa,
-  SiMastercard,
-  SiPaypal,
-  SiApplepay,
 } from 'react-icons/si';
 
 import { Button } from '@/components/ui/button';
@@ -65,8 +61,6 @@ const socialLinks = [
     icon: Mail,
   },
 ];
-
-const paymentIcons = [SiVisa, SiMastercard, SiPaypal, SiApplepay];
 
 const trustBadges = [
   { icon: Lock, label: 'Encrypted checkout' },
@@ -171,18 +165,6 @@ export function Footer() {
             ))}
           </div>
 
-          <div className="flex items-center gap-2">
-            {paymentIcons.map((Icon, i) => (
-              <div
-                key={i}
-                role="img"
-                aria-label={['Visa', 'Mastercard', 'PayPal', 'Apple Pay'][i] || 'Payment method'}
-                className="h-7 w-10 rounded border border-border bg-background flex items-center justify-center text-muted-foreground"
-              >
-                <Icon className="w-4 h-4" aria-hidden="true" />
-              </div>
-            ))}
-          </div>
         </div>
 
         <div className="mt-5 flex items-center justify-end">

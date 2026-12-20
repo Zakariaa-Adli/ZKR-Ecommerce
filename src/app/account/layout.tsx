@@ -11,5 +11,5 @@ export default async function AccountLayout({ children }: { children: React.Reac
     redirect('/login?redirect=/account');
   }
 
-  return <>{children}</>;
+  return <div className="overflow-x-hidden">{children}</div>;
 }

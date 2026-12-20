@@ -24,7 +24,7 @@ const homeFaqs = [
   },
   {
     question: 'Is my payment information secure?',
-    answer: 'Yes. All payments are processed through Stripe, a PCI-compliant payment processor. We never store your card details.',
+    answer: 'Card payments, when enabled, are processed through Stripe, a PCI-compliant payment processor. If card payments are unavailable, checkout offers a clearly labeled demo order with no payment. We never store your card details.',
   },
   {
     question: 'Do I need an account to order?',
@@ -152,7 +152,7 @@ export default async function HomePage() {
           <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-border">
             {[
               { icon: Truck, title: 'Free shipping', desc: 'On orders over $100' },
-              { icon: Shield, title: 'Encrypted checkout', desc: 'Processed via Stripe' },
+              { icon: Shield, title: 'Encrypted checkout', desc: 'Secure payment step' },
               { icon: RefreshCw, title: '30-day returns', desc: 'Unused, original packaging' },
               { icon: Headphones, title: 'Direct support', desc: 'Real order assistance' },
             ].map((feature) => (

@@ -36,7 +36,7 @@ export default function PrivacyPage() {
         {
           heading: '3. Payment Information',
           body: (
-            <p>Payments are processed securely through Stripe. We do not store your full card details on our servers — all sensitive payment data is handled directly by our PCI-compliant payment processor.</p>
+            <p>Card payments, when enabled, are processed securely through Stripe, a PCI-compliant payment processor. Demo orders collect no payment. We do not store your full card details on our servers — all sensitive payment data is handled directly by our payment processor.</p>
           ),
         },
         {
