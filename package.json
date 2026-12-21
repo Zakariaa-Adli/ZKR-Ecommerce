@@ -45,7 +45,10 @@
       "postcss": "8.5.35"
     },
     "postcss-selector-parser": "6.1.5",
-    "qs": "6.17.2"
+    "qs": "6.17.2",
+    "recharts": {
+      "react-is": "19.3.1"
+    }
   },
   "dependencies": {
     "@auth/prisma-adapter": "2.11.3",

@@ -1,8 +1,8 @@
 # Portfolio Demo Guide
 
 This guide describes the public portfolio demo on the deployed ZKR Ecommerce
-site. Passwords are never stored in the repository; keep them in a password
-manager or share them privately.
+site. The public demo account credentials are listed in the project README.
+These are dedicated demo accounts, not personal accounts.
 
 ## Demo accounts
 
@@ -12,9 +12,10 @@ manager or share them privately.
 | Demo admin | `demo-admin@zkrstore.com` | Admin dashboard (role `ADMIN`), orders, product status updates, products, categories, inventory, customers |
 | Read-only staff | `viewer@zkrstore.com` | Admin read-only product, category, inventory, order and customer views (role `EMPLOYEE`) |
 
-Passwords are provisioned from environment variables and are not printed by
-the setup scripts or stored in git. Locally they live in the gitignored
-`.env.demo.local` file.
+Demo account passwords are provisioned from environment variables and are not
+printed by the setup scripts. The source values for local verification live in
+the gitignored `.env.demo.local` file. The public demo credentials are
+intentionally documented in the README for portfolio review.
 
 - `demo-admin@zkrstore.com` is created with role `ADMIN` (not
   `SUPER_ADMIN`) and a verified email.

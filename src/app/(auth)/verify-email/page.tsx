@@ -174,8 +174,8 @@ function VerifyEmailInner() {
               <p className="text-xs text-muted-foreground text-center">
                 Email delivery may be unavailable in this portfolio demo. If a
                 message does not arrive, the account stays unverified until a
-                valid link is opened. Reviewer demo accounts are listed in the
-                project demo guide.
+                valid link is opened. Demo accounts are listed in the project
+                README and demo guide.
               </p>
 
               {showResend && (

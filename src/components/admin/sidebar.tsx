@@ -121,7 +121,10 @@ export function AdminSidebar({ role }: { role: string }) {
                 </p>
                 <div className="space-y-1">
                   {section.items.map((item) => {
-                    const isActive = pathname === item.href || pathname.startsWith(item.href + '/');
+                    const isActive =
+                      item.href === '/admin'
+                        ? pathname === '/admin'
+                        : pathname === item.href || pathname.startsWith(item.href + '/');
                     return (
                       <Link
                         key={item.href}

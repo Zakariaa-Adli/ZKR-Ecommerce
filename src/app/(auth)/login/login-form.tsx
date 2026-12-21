@@ -173,9 +173,10 @@ export default function LoginPage({
 
           <CardContent className="space-y-4">
             <p className="rounded-lg border border-border bg-secondary/50 p-3 text-xs text-muted-foreground">
-              Portfolio demo: reviewer sign-in accounts are provided privately.
-              Checkout offers a clearly labeled unpaid demo order; no real
-              payment is collected. Demo details are in the project demo guide.
+              Portfolio demo: use the demo accounts listed in the project
+              README. Checkout offers a clearly labeled unpaid demo order; no
+              real payment is collected. Demo details are in the project demo
+              guide.
             </p>
 
             {/* OAuth — only shown when the provider is configured */}
