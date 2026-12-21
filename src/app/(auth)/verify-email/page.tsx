@@ -171,6 +171,13 @@ function VerifyEmailInner() {
                 <p className="text-sm text-muted-foreground text-center">{errorMsg}</p>
               )}
 
+              <p className="text-xs text-muted-foreground text-center">
+                Email delivery may be unavailable in this portfolio demo. If a
+                message does not arrive, the account stays unverified until a
+                valid link is opened. Reviewer demo accounts are listed in the
+                project demo guide.
+              </p>
+
               {showResend && (
                 <div className="w-full space-y-3 pt-2">
                   <div className="space-y-2">

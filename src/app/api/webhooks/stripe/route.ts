@@ -20,7 +20,7 @@ export async function POST(req: Request) {
     console.error('Stripe webhook received without STRIPE_WEBHOOK_SECRET configured.');
     return NextResponse.json(
       { error: 'Webhook is not configured' },
-      { status: 500 }
+      { status: 503 }
     );
   }
 

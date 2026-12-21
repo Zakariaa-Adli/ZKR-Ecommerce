@@ -53,6 +53,12 @@ import {
 } from '../src/lib/email';
 import { validateEnv } from '../src/lib/env';
 import {
+  validateAdminFulfillmentTransition,
+} from '../src/lib/order-transition-policy';
+import {
+  applyAdminFulfillmentTransition,
+} from '../src/lib/order-transition-service';
+import {
   canMarkOrderPaid,
   canReleaseOrderStock,
   checkoutOrderId,
@@ -987,4 +993,105 @@ test('normalizes the public app URL for verification and reset links', () => {
   assert.equal(normalizeAppBaseUrl(''), null);
   assert.equal(normalizeAppBaseUrl('zkr-ecommerce.vercel.app'), null);
   assert.equal(normalizeAppBaseUrl('ftp://example.com'), null);
+});
+
+// ---------------------------------------------------------------------------
+// Admin fulfillment transitions and demo reservations
+// ---------------------------------------------------------------------------
+
+test('allows demo order fulfillment while keeping payment pending', () => {
+  const demo = { status: 'PENDING', paymentStatus: 'PENDING', paymentMethod: 'demo' };
+  assert.equal(validateAdminFulfillmentTransition(demo, 'PROCESSING').ok, true);
+  assert.equal(
+    validateAdminFulfillmentTransition(
+      { ...demo, status: 'SHIPPED' },
+      'DELIVERED'
+    ).ok,
+    true
+  );
+  assert.equal(
+    validateAdminFulfillmentTransition(
+      { status: 'PENDING', paymentStatus: 'PENDING', paymentMethod: 'card' },
+      'PROCESSING'
+    ).ok,
+    false
+  );
+  assert.equal(
+    validateAdminFulfillmentTransition(
+      { ...demo, status: 'CANCELLED' },
+      'PROCESSING'
+    ).ok,
+    false
+  );
+});
+
+function createTransitionTx(order: Record<string, unknown>) {
+  const calls: Array<{ table: string; args: any }> = [];
+  return {
+    calls,
+    tx: {
+      order: {
+        findUnique: async () => order,
+        updateMany: async (args: any) => {
+          calls.push({ table: 'order', args });
+          return { count: 1 };
+        },
+      },
+      inventoryReservation: {
+        updateMany: async (args: any) => {
+          calls.push({ table: 'reservation', args });
+          return { count: 1 };
+        },
+      },
+      orderTransition: {
+        create: async (args: any) => {
+          calls.push({ table: 'transition', args });
+          return {};
+        },
+      },
+    },
+  };
+}
+
+test('consumes demo reservations only when an order ships or is delivered', async () => {
+  const now = new Date('2026-12-20T12:00:00.000Z');
+  const base = {
+    id: 'order-1',
+    orderNumber: 'ZKR-TEST',
+    status: 'PROCESSING',
+    paymentStatus: 'PENDING',
+    paymentMethod: 'demo',
+  };
+
+  const processing = createTransitionTx({ ...base, status: 'PENDING' });
+  const pResult = await applyAdminFulfillmentTransition(processing.tx, {
+    orderNumber: 'ZKR-TEST',
+    nextStatus: 'PROCESSING',
+    actorUserId: 'admin-1',
+    actorRole: 'ADMIN',
+    now,
+  });
+  assert.equal(pResult.ok, true);
+  assert.equal(
+    processing.calls.some((c) => c.table === 'reservation'),
+    false
+  );
+
+  const shipping = createTransitionTx(base);
+  const sResult = await applyAdminFulfillmentTransition(shipping.tx, {
+    orderNumber: 'ZKR-TEST',
+    nextStatus: 'SHIPPED',
+    actorUserId: 'admin-1',
+    actorRole: 'ADMIN',
+    now,
+  });
+  assert.equal(sResult.ok, true);
+  const reservationCall = shipping.calls.find((c) => c.table === 'reservation');
+  assert.ok(reservationCall);
+  assert.deepEqual(reservationCall!.args.where, {
+    orderId: 'order-1',
+    status: 'RESERVED',
+  });
+  assert.equal(reservationCall!.args.data.status, 'CONSUMED');
+  assert.equal(reservationCall!.args.data.consumedAt, now);
 });

@@ -97,6 +97,9 @@ export default async function AdminDashboard() {
     }),
     prisma.orderItem.groupBy({
       by: ['productId'],
+      where: {
+        order: { status: { notIn: ['CANCELLED', 'FAILED', 'REFUNDED'] } },
+      },
       _sum: { quantity: true, total: true },
       orderBy: { _sum: { quantity: 'desc' } },
       take: 5,
@@ -229,7 +232,7 @@ export default async function AdminDashboard() {
         <Card>
           <CardHeader>
             <CardTitle>Top Products</CardTitle>
-            <CardDescription>Most ordered products (all orders)</CardDescription>
+            <CardDescription>Most ordered products in active orders</CardDescription>
           </CardHeader>
           <CardContent>
             <TopProducts products={topProducts} />
@@ -242,7 +245,7 @@ export default async function AdminDashboard() {
         <CardHeader className="flex flex-row items-center justify-between">
           <div>
             <CardTitle>Recent Orders</CardTitle>
-            <CardDescription>Latest transactions</CardDescription>
+            <CardDescription>Latest orders</CardDescription>
           </div>
           <Button variant="outline" size="sm" asChild>
             <a href="/admin/orders">

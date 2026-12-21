@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
 import { readBoundedTextBody } from '@/lib/request-limits';
+import { getAuthenticatedUser } from '@/lib/authz';
+import { checkSharedRateLimit, AUTH_RATE_LIMITS } from '@/lib/auth-rate-limit';
+import { getClientIpFromHeaders } from '@/lib/request-ip';
 import {
   consoleCheckoutLogger,
   executeCheckout,
@@ -100,16 +101,50 @@ function toResponse(result: CheckoutResult) {
 
 export async function POST(req: Request) {
   try {
-    // The /checkout page is already gated by middleware, but that only
-    // protects page navigation. This endpoint can be hit directly, so it
-    // needs its own server-side check — client-side gating alone isn't
-    // trustworthy here.
-    const session = await getServerSession(authOptions);
+    // Rate limit before any database or Stripe work. The IP bucket covers
+    // anonymous probing; the user bucket covers authenticated retries.
+    const ip = getClientIpFromHeaders(req.headers);
+    const ipLimit = await checkSharedRateLimit(
+      `checkout:ip:${ip}`,
+      AUTH_RATE_LIMITS.checkoutIp
+    );
+    if (!ipLimit.success) {
+      return NextResponse.json(
+        {
+          code: 'rate_limited',
+          error: 'Too many checkout attempts. Please try again later.',
+        },
+        {
+          status: 429,
+          headers: { 'Retry-After': String(Math.max(1, ipLimit.retryAfterSeconds)) },
+        }
+      );
+    }
 
-    if (!session?.user?.id) {
+    // Re-read the user from the database so a suspended or deleted account
+    // cannot check out with an older JWT.
+    const user = await getAuthenticatedUser();
+    if (!user) {
       return NextResponse.json(
         { error: 'You must be signed in to check out.' },
         { status: 401 }
+      );
+    }
+
+    const userLimit = await checkSharedRateLimit(
+      `checkout:user:${user.id}`,
+      AUTH_RATE_LIMITS.checkoutUser
+    );
+    if (!userLimit.success) {
+      return NextResponse.json(
+        {
+          code: 'rate_limited',
+          error: 'Too many checkout attempts. Please try again later.',
+        },
+        {
+          status: 429,
+          headers: { 'Retry-After': String(Math.max(1, userLimit.retryAfterSeconds)) },
+        }
       );
     }
 
@@ -162,7 +197,7 @@ export async function POST(req: Request) {
         logger: consoleCheckoutLogger,
       },
       {
-        userId: session.user.id,
+        userId: user.id,
         idempotencyKey,
         items: items.map((item: any) => ({
           productId: item?.productId,

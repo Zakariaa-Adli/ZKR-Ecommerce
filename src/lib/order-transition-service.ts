@@ -86,6 +86,18 @@ export async function applyAdminFulfillmentTransition(
     };
   }
 
+  // Once a physical order ships or is delivered, its stock reservation is
+  // consumed rather than left active. Paid orders already consume reservations
+  // at payment confirmation; unpaid demo orders have no payment step, so this
+  // is where their reservation is finalized. Stock was already decremented at
+  // checkout, so this status change does not touch stock quantities.
+  if (input.nextStatus === 'SHIPPED' || input.nextStatus === 'DELIVERED') {
+    await tx.inventoryReservation.updateMany({
+      where: { orderId: existing.id, status: 'RESERVED' },
+      data: { status: 'CONSUMED', consumedAt: now },
+    });
+  }
+
   await tx.orderTransition.create({
     data: {
       orderId: existing.id,

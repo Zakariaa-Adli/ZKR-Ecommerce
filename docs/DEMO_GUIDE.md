@@ -39,7 +39,10 @@ the setup scripts or stored in git. Locally they live in the gitignored
      payment is collected and the order is never marked paid.
 5. The success page shows **Demo order placed** for demo orders. The order then
    appears in `/account/orders` and `/account/orders/<orderNumber>`, where an
-   unpaid pending order can be cancelled (stock is released).
+   unpaid pending order can be cancelled (stock is released). A demo order
+   reserves stock until it is cancelled or marked shipped/delivered by an
+   admin; shipping/delivering consumes the reservation without collecting
+   payment.
 6. Order tracking is also available on `/track-order` with the order number and
    the customer email.
 
@@ -47,7 +50,8 @@ the setup scripts or stored in git. Locally they live in the gitignored
 
 1. Sign in at `/login` with `demo-admin@zkrstore.com`.
 2. `/admin` shows real dashboard statistics from the database (paid revenue,
-   order counts, customers, products, and top products by units sold).
+   order counts, customers, products, and top products by units ordered in
+   active orders; order value is shown separately from paid revenue).
 3. `/admin/orders` lists real orders. Open an order to see items, customer,
    shipping address, payment attempts, transitions, and refunds.
    - Paid orders can move through fulfillment (`PROCESSING` → `SHIPPED` →

@@ -1,6 +1,6 @@
 # ZKR E-Commerce
 
-A modern full-stack e-commerce platform for browsing products, managing carts, and processing payments. Built with a scalable architecture using Next.js 14 App Router, Prisma, PostgreSQL, and NextAuth.
+A full-stack e-commerce portfolio demo for browsing products, managing carts, and placing orders. Built with Next.js 14 App Router, Prisma, PostgreSQL, and NextAuth. Card payments are enabled only when valid Stripe mode configuration is present; otherwise checkout offers a clearly labeled unpaid demo order.
 
 ---
 
@@ -29,13 +29,13 @@ A modern full-stack e-commerce platform for browsing products, managing carts, a
 ## Demo
 
 **Live Website:**  
-<LINK>
+https://zkr-ecommerce.vercel.app
 
-**Admin Panel:**  
-<LINK>
+**Demo Admin Panel:**
+https://zkr-ecommerce.vercel.app/login?redirect=/admin
 
-**API:**  
-<LINK>
+**Health Check:**
+https://zkr-ecommerce.vercel.app/api/internal/health (requires `OPERATIONS_SECRET`)
 
 ### Demo Accounts
 
@@ -104,7 +104,7 @@ known limitations.
 
 ZKR E-Commerce is a modern shopping platform designed to feel like a real commercial product — Apple/Stripe/Linear-inspired UI, a light theme by default with a full dark "glass" theme available as a toggle, and a genuinely functional backend behind every feature.
 
-The platform includes secure authentication, role-based access control, persistent cart and wishlist, real Stripe checkout, order tracking, and a comprehensive admin dashboard with real analytics.
+The platform includes secure authentication, role-based access control, persistent cart and wishlist, Stripe test-mode checkout when configured, a clearly labeled unpaid demo checkout fallback, order tracking, and an admin dashboard with real database statistics.
 
 ---
 
@@ -113,6 +113,7 @@ The platform includes secure authentication, role-based access control, persiste
 ### Core Features
 - Secure authentication using NextAuth v4 (Credentials + Google + GitHub OAuth)
 - Role-based access control (Customer, Employee, Manager, Admin, Super Admin)
+- Demo accounts documented in [docs/DEMO_GUIDE.md](docs/DEMO_GUIDE.md); passwords are shared privately and never committed
 - Product browsing with advanced search, filtering, and sorting
 - Persistent cart with quantity controls
 - Server-persisted wishlist synced across devices
@@ -121,26 +122,30 @@ The platform includes secure authentication, role-based access control, persiste
 - Recently viewed products
 
 ### Checkout & Orders
-- Real Stripe Checkout integration
+- Stripe Checkout integration (test mode only when correctly configured)
+- Clearly labeled unpaid demo checkout fallback when Stripe is unavailable
 - Shipping details and order summary
 - Order history and detail pages
 - Public order tracking by order number + email
 - Real order status timeline (Placed → Paid → Processing → Shipped → Delivered)
 
 ### Admin Dashboard
-- Real analytics: revenue, orders, customers, products
+- Real analytics: paid revenue, orders, customers, products
 - Month-over-month trend percentages from actual data
 - Sales chart (last 12 months)
-- Top products list
+- Top products list (most ordered in active orders, with order value)
 - Full product management (create, edit, soft-delete)
-- Orders management
+- Category management (create, edit, delete)
+- Inventory management (search, stock updates)
+- Order management and fulfillment updates
+- Customer list and customer detail
 
 ### User Account
 - Profile editing (name, phone)
 - Password change with current-password verification
 - Theme preference (light/dark)
 - Email verification flow
-- Forgot/reset password with real email delivery
+- Forgot/reset password with real email delivery when a verified sender is configured (see [docs/EMAIL_SETUP.md](docs/EMAIL_SETUP.md))
 
 ### Content & Legal
 - Privacy Policy, Terms of Service, Cookie Policy
@@ -422,12 +427,13 @@ contact messages, roles, settings and media.
 - Theme Preferences
 
 ### Admin
-- Dashboard (analytics, charts)
-- Products Management
-- Orders Management
-- Users Management (coming soon)
-- Categories (coming soon)
-- Reports (coming soon)
+- Dashboard (real paid analytics, charts, top products, recent orders)
+- Products Management (search, add, edit, soft delete)
+- Categories Management (list, add, edit, delete)
+- Inventory (search, stock updates)
+- Orders Management (list, filter, search, order detail, fulfillment updates)
+- Customers (list, search, customer detail)
+- Read-only Employee access to catalog, orders and inventory
 
 ### Legal & Content
 - Privacy Policy
@@ -523,7 +529,7 @@ contact messages, roles, settings and media.
 
 ## Future Improvements
 
-- [ ] Admin: Categories, Brands, Inventory, Coupons, Reviews moderation
+- [ ] Admin: Brands, Coupons, Reviews moderation
 - [ ] Product variants (color/size)
 - [ ] Save-for-later in cart
 - [ ] JSON-LD structured data for SEO
@@ -535,6 +541,21 @@ contact messages, roles, settings and media.
 - [ ] Export orders to CSV/PDF
 
 ---
+
+## Deployed Demo Limitations
+
+- **Stripe**: production card checkout is disabled until valid Stripe mode
+  configuration is present. Checkout offers a clearly labeled unpaid demo
+  order instead. Demo orders are never marked paid and no webhooks are faked.
+- **Email**: the production sender domain is not verified, so verification,
+  password-reset and notification emails are not delivered. New self-registered
+  accounts stay unverified until a valid link is opened.
+- **Rate limiting**: auth, checkout, refund, contact, search and tracking
+  endpoints are rate limited. Without `REDIS_URL`, limits are per-process
+  best-effort; set `REDIS_URL` for shared limits across instances.
+
+See [docs/DEMO_GUIDE.md](docs/DEMO_GUIDE.md) for demo credentials handling and
+[docs/EMAIL_SETUP.md](docs/EMAIL_SETUP.md) for email setup.
 
 ## Deployment
 

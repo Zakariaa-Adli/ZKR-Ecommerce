@@ -67,4 +67,10 @@ export const AUTH_RATE_LIMITS = {
   forgotIp: { limit: 5, windowSeconds: 15 * 60 },
   forgotEmail: { limit: 3, windowSeconds: 15 * 60 },
   resetIp: { limit: 10, windowSeconds: 15 * 60 },
+  checkoutIp: { limit: 30, windowSeconds: 10 * 60 },
+  checkoutUser: { limit: 15, windowSeconds: 10 * 60 },
+  demoCheckoutIp: { limit: 20, windowSeconds: 10 * 60 },
+  demoCheckoutUser: { limit: 10, windowSeconds: 10 * 60 },
+  refundAdmin: { limit: 20, windowSeconds: 10 * 60 },
+  trackIp: { limit: 30, windowSeconds: 10 * 60 },
 } as const;

@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
 import { readBoundedTextBody } from '@/lib/request-limits';
+import { getAuthenticatedUser } from '@/lib/authz';
+import { checkSharedRateLimit, AUTH_RATE_LIMITS } from '@/lib/auth-rate-limit';
+import { getClientIpFromHeaders } from '@/lib/request-ip';
 import { normalizeShippingAddress } from '@/lib/checkout-address';
 import {
   executeDemoCheckout,
@@ -25,11 +26,48 @@ export async function POST(req: Request) {
       );
     }
 
-    const session = await getServerSession(authOptions);
-    if (!session?.user?.id) {
+    const ip = getClientIpFromHeaders(req.headers);
+    const ipLimit = await checkSharedRateLimit(
+      `demo-checkout:ip:${ip}`,
+      AUTH_RATE_LIMITS.demoCheckoutIp
+    );
+    if (!ipLimit.success) {
+      return NextResponse.json(
+        {
+          code: 'rate_limited',
+          error: 'Too many checkout attempts. Please try again later.',
+        },
+        {
+          status: 429,
+          headers: { 'Retry-After': String(Math.max(1, ipLimit.retryAfterSeconds)) },
+        }
+      );
+    }
+
+    // Re-read the user from the database so a suspended or deleted account
+    // cannot place demo orders with an older JWT.
+    const user = await getAuthenticatedUser();
+    if (!user) {
       return NextResponse.json(
         { error: 'You must be signed in to check out.' },
         { status: 401 }
+      );
+    }
+
+    const userLimit = await checkSharedRateLimit(
+      `demo-checkout:user:${user.id}`,
+      AUTH_RATE_LIMITS.demoCheckoutUser
+    );
+    if (!userLimit.success) {
+      return NextResponse.json(
+        {
+          code: 'rate_limited',
+          error: 'Too many checkout attempts. Please try again later.',
+        },
+        {
+          status: 429,
+          headers: { 'Retry-After': String(Math.max(1, userLimit.retryAfterSeconds)) },
+        }
       );
     }
 
@@ -69,7 +107,7 @@ export async function POST(req: Request) {
 
     const idempotencyKey = req.headers.get('idempotency-key') ?? '';
     const result = await executeDemoCheckout({
-      userId: session.user.id,
+      userId: user.id,
       idempotencyKey,
       items: items.map((item: any) => ({
         productId: item?.productId,

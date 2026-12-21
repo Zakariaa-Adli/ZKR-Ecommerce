@@ -12,9 +12,12 @@ import { Card, CardContent } from '@/components/ui/card';
 import { OrderStatusBadge } from '@/components/ecommerce/order-status-badge';
 import { PaymentStatusBadge } from '@/components/ecommerce/payment-status-badge';
 
-type TrackedOrder = Awaited<ReturnType<typeof trackOrderPublic>>;
+type TrackedOrder = Extract<
+  Awaited<ReturnType<typeof trackOrderPublic>>,
+  { ok: true }
+>['order'];
 
-const TIMELINE_STAGES = [
+const PAID_TIMELINE_STAGES = [
   { key: 'PENDING', label: 'Order Placed', icon: Package },
   { key: 'CONFIRMED', label: 'Payment Confirmed', icon: Check },
   { key: 'PROCESSING', label: 'Processing', icon: Package },
@@ -22,7 +25,20 @@ const TIMELINE_STAGES = [
   { key: 'DELIVERED', label: 'Delivered', icon: Home },
 ];
 
-function OrderTimeline({ status }: { status: string }) {
+const UNPAID_TIMELINE_STAGES = [
+  { key: 'PENDING', label: 'Order Placed', icon: Package },
+  { key: 'PROCESSING', label: 'Processing', icon: Package },
+  { key: 'SHIPPED', label: 'Shipped', icon: Truck },
+  { key: 'DELIVERED', label: 'Delivered', icon: Home },
+];
+
+function OrderTimeline({
+  status,
+  paymentStatus,
+}: {
+  status: string;
+  paymentStatus: string;
+}) {
   if (status === 'CANCELLED' || status === 'REFUNDED' || status === 'FAILED') {
     return (
       <div className="flex items-center gap-3 rounded-xl border border-accent/20 bg-accent/5 px-4 py-3">
@@ -34,13 +50,19 @@ function OrderTimeline({ status }: { status: string }) {
     );
   }
 
-  const currentIndex = TIMELINE_STAGES.findIndex((s) => s.key === status);
+  const paymentConfirmed = ['PAID', 'PARTIALLY_REFUNDED'].includes(paymentStatus);
+  const stages = paymentConfirmed ? PAID_TIMELINE_STAGES : UNPAID_TIMELINE_STAGES;
+  const currentIndex = paymentConfirmed
+    ? PAID_TIMELINE_STAGES.findIndex((s) => s.key === status)
+    : status === 'PENDING' || status === 'CONFIRMED'
+      ? 0
+      : UNPAID_TIMELINE_STAGES.findIndex((s) => s.key === status);
 
   return (
     <div className="flex items-start justify-between">
-      {TIMELINE_STAGES.map((stage, i) => {
+      {stages.map((stage, i) => {
         const done = currentIndex >= 0 && i <= currentIndex;
-        const isLast = i === TIMELINE_STAGES.length - 1;
+        const isLast = i === stages.length - 1;
 
         return (
           <div key={stage.key} className="flex-1 flex flex-col items-center text-center relative">
@@ -81,9 +103,13 @@ export default function TrackOrderPage() {
 
     try {
       const result = await trackOrderPublic(orderNumber.trim(), email.trim());
-      setOrder(result);
-    } catch (err: any) {
-      setError(err?.message || 'No matching order found for that order number and email.');
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setOrder(result.order);
+    } catch {
+      setError('Could not look up this order right now. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -177,7 +203,16 @@ export default function TrackOrderPage() {
               </div>
             </div>
 
-            <OrderTimeline status={order.status} />
+            {order.paymentStatus === 'PENDING' && (
+              <p className="text-xs text-muted-foreground">
+                Payment is pending. No payment has been collected for this order.
+              </p>
+            )}
+
+            <OrderTimeline
+              status={order.status}
+              paymentStatus={order.paymentStatus}
+            />
 
             <div className="grid sm:grid-cols-2 gap-3">
               {order.trackingNumber && (

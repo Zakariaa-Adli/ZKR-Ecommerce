@@ -37,7 +37,9 @@ export default function LoginPage({
   function getSafeRedirect(): string {
     const requestedRedirect = searchParams.get('redirect') || '/account';
     return requestedRedirect.startsWith('/') &&
-      !requestedRedirect.startsWith('//')
+      !requestedRedirect.startsWith('//') &&
+      !requestedRedirect.includes('\\') &&
+      !/[\u0000-\u001f]/.test(requestedRedirect)
       ? requestedRedirect
       : '/account';
   }

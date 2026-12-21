@@ -28,7 +28,10 @@ export function TopProducts({ products }: { products: TopProductRow[] }) {
             <p className="text-sm font-medium truncate">{product.name}</p>
             <p className="text-xs text-muted-foreground">{product.sales} ordered</p>
           </div>
-          <p className="text-sm font-semibold shrink-0">{formatPrice(product.revenue)}</p>
+          <div className="text-right shrink-0">
+            <p className="text-sm font-semibold">{formatPrice(product.revenue)}</p>
+            <p className="text-[10px] text-muted-foreground">order value</p>
+          </div>
         </div>
       ))}
     </div>

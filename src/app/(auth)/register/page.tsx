@@ -65,6 +65,12 @@ export default function RegisterPage() {
             <CardDescription>Create a ZKR Store account to track orders and save items</CardDescription>
           </CardHeader>
           <CardContent>
+            <div className="mb-4 rounded-lg border border-border bg-secondary/50 p-3 text-xs text-muted-foreground">
+              Email verification is required before sign-in. In this portfolio
+              demo, email delivery may be unavailable, so new accounts may stay
+              unverified. Reviewer demo accounts are listed in the project demo
+              guide.
+            </div>
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-2">

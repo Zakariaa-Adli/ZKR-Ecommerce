@@ -6,6 +6,7 @@ import { executeAdminRefund } from '@/lib/admin-refund';
 import { createPrismaRefundRepository } from '@/lib/refund-repository';
 import { stripeRefundAdapter } from '@/lib/stripe';
 import { readBoundedTextBody } from '@/lib/request-limits';
+import { checkSharedRateLimit, AUTH_RATE_LIMITS } from '@/lib/auth-rate-limit';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -48,6 +49,20 @@ export async function POST(request: Request) {
     return NextResponse.json(
       { error: 'Authorization check failed.' },
       { status: 500 }
+    );
+  }
+
+  const limit = await checkSharedRateLimit(
+    `refund:user:${actor.id}`,
+    AUTH_RATE_LIMITS.refundAdmin
+  );
+  if (!limit.success) {
+    return NextResponse.json(
+      { error: 'Too many refund requests. Please try again later.' },
+      {
+        status: 429,
+        headers: { 'Retry-After': String(Math.max(1, limit.retryAfterSeconds)) },
+      }
     );
   }
 
