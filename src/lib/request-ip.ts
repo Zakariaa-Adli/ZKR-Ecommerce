@@ -30,7 +30,7 @@ export function getClientIp(headers: HeaderMap | null | undefined): string {
   return candidate || 'unknown';
 }
 
-export function getClientIpFromHeaders(headers: Headers): string {
+export function getClientIpFromHeaders(headers: { get(name: string): string | null }): string {
   const forwarded = headers.get('x-forwarded-for');
   const direct =
     headers.get('x-real-ip') ??

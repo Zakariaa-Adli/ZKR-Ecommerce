@@ -32,7 +32,7 @@ type Product = {
 };
 
 type Props = {
-  searchParams: {
+  searchParams: Promise<{
     page?: string;
     search?: string;
     category?: string;
@@ -43,7 +43,7 @@ type Props = {
     featured?: string;
     new?: string;
     sale?: string;
-  };
+  }>;
 };
 
 export const metadata = {
@@ -70,43 +70,43 @@ function parseSort(value: string | undefined): SortOption {
 }
 
 export default async function ProductsPage({ searchParams }: Props) {
-
-  const page = Number(searchParams.page) || 1;
+  const sp = await searchParams;
+  const page = Number(sp.page) || 1;
 
   const [{ products, pagination }, categories, brands] = await Promise.all([
     getProducts({
-      search: searchParams.search,
+      search: sp.search,
 
-      category: searchParams.category,
+      category: sp.category,
 
-      brand: searchParams.brand,
+      brand: sp.brand,
 
-      onSale: searchParams.sale === 'true',
+      onSale: sp.sale === 'true',
 
-      minPrice: searchParams.minPrice
-        ? Number(searchParams.minPrice)
+      minPrice: sp.minPrice
+        ? Number(sp.minPrice)
         : undefined,
 
-      maxPrice: searchParams.maxPrice
-        ? Number(searchParams.maxPrice)
+      maxPrice: sp.maxPrice
+        ? Number(sp.maxPrice)
         : undefined,
 
 
       // IMPORTANT FIX
       // only filter when URL contains true
       isFeatured:
-        searchParams.featured === 'true'
+        sp.featured === 'true'
           ? true
           : undefined,
 
 
       isNew:
-        searchParams.new === 'true'
+        sp.new === 'true'
           ? true
           : undefined,
 
 
-      sortBy: parseSort(searchParams.sort),
+      sortBy: parseSort(sp.sort),
 
 
       page,

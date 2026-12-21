@@ -16,11 +16,12 @@ export const metadata = {
 export default async function OrdersPage({
   searchParams,
 }: {
-  searchParams: { page?: string };
+  searchParams: Promise<{ page?: string }>;
 }) {
+  const { page: pageParam } = await searchParams;
   // Real data only — middleware already guarantees a session exists here,
   // and getOrders() itself re-checks and scopes strictly to the current user.
-  const page = Math.max(1, Number(searchParams.page) || 1);
+  const page = Math.max(1, Number(pageParam) || 1);
   const { orders, pagination } = await getOrders(page, 20);
 
   return (

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { ZkrMark } from '@/components/brand/zkr-mark';
 import { hasPermission, type Permission } from '@/lib/permissions';
 import { useAdminUIStore } from '@/stores/admin-ui.store';
 
@@ -94,8 +95,8 @@ export function AdminSidebar({ role }: { role: string }) {
           {/* Logo */}
           <div className="p-4 border-b border-border flex items-center justify-between">
             <Link href="/admin" className="flex items-center space-x-2" onClick={closeSidebar}>
-              <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-primary to-primary/60 flex items-center justify-center text-white font-bold shadow-lg">
-                Z
+              <div className="relative h-9 w-9 rounded-lg bg-secondary border border-border flex items-center justify-center">
+                <ZkrMark size={22} priority />
               </div>
               <div>
                 <p className="font-bold">ZKR Admin</p>

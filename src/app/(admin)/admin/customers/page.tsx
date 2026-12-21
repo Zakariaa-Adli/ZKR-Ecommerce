@@ -17,16 +17,17 @@ export const metadata = {
 export default async function AdminCustomersPage({
   searchParams,
 }: {
-  searchParams: { q?: string; page?: string };
+  searchParams: Promise<{ q?: string; page?: string }>;
 }) {
+  const { q, page: pageParam } = await searchParams;
   const user = await getAuthenticatedUser();
 
   if (!user || !hasPermission(user.role, 'customers:read')) {
     redirect('/admin');
   }
 
-  const page = Number(searchParams.page) || 1;
-  const { customers, total, pages } = await adminListCustomers({ search: searchParams.q, page });
+  const page = Number(pageParam) || 1;
+  const { customers, total, pages } = await adminListCustomers({ search: q, page });
 
   return (
     <div className="space-y-6">
@@ -43,7 +44,7 @@ export default async function AdminCustomersPage({
           type="text"
           name="q"
           aria-label="Search customers by name or email"
-          defaultValue={searchParams.q}
+          defaultValue={q}
           placeholder="Search by name or email..."
           className="w-full h-10 pl-10 pr-3 rounded-xl border border-input bg-background text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />

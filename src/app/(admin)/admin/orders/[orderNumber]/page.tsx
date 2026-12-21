@@ -20,11 +20,12 @@ export const metadata = {
 export default async function AdminOrderDetailPage({
   params,
 }: {
-  params: { orderNumber: string };
+  params: Promise<{ orderNumber: string }>;
 }) {
+  const { orderNumber } = await params;
   const [user, order] = await Promise.all([
     getAuthenticatedUser(),
-    adminGetOrder(params.orderNumber).catch(() => null),
+    adminGetOrder(orderNumber).catch(() => null),
   ]);
 
   if (!order) notFound();

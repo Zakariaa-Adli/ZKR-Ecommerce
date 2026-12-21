@@ -16,15 +16,16 @@ export const metadata = {
 export default async function AdminCustomerDetailPage({
   params,
 }: {
-  params: { id: string };
+  params: Promise<{ id: string }>;
 }) {
+  const { id } = await params;
   const user = await getAuthenticatedUser();
 
   if (!user || !hasPermission(user.role, 'customers:read')) {
     redirect('/admin');
   }
 
-  const customer = await adminGetCustomer(params.id).catch(() => null);
+  const customer = await adminGetCustomer(id).catch(() => null);
 
   if (!customer) notFound();
 

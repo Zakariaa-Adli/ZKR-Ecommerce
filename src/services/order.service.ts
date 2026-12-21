@@ -7,7 +7,7 @@ import { UnauthorizedError, AppError } from '@/lib/auth-errors';
 import { getAuthenticatedUser } from '@/lib/authz';
 import { cancelUnpaidOrderForUser } from '@/lib/order-recovery';
 import { checkSharedRateLimit, AUTH_RATE_LIMITS } from '@/lib/auth-rate-limit';
-import { getClientIp } from '@/lib/request-ip';
+import { getClientIpFromHeaders } from '@/lib/request-ip';
 
 // Order creation now lives only in the idempotent M2 checkout service
 // (src/lib/checkout-service.ts). No exported action may create an order
@@ -52,9 +52,7 @@ export async function getOrders(page = 1, limit = 10) {
  */
 export async function trackOrderPublic(orderNumber: string, email: string) {
   try {
-    const ip = getClientIp(
-      headers() as unknown as Record<string, string | string[] | undefined>
-    );
+    const ip = getClientIpFromHeaders(await headers());
     const limit = await checkSharedRateLimit(
       `track:ip:${ip}`,
       AUTH_RATE_LIMITS.trackIp

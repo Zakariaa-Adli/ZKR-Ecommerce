@@ -19,12 +19,13 @@ export const metadata = {
 export default async function AdminProductsPage({
   searchParams,
 }: {
-  searchParams: { q?: string; page?: string };
+  searchParams: Promise<{ q?: string; page?: string }>;
 }) {
-  const page = Number(searchParams.page) || 1;
+  const { q, page: pageParam } = await searchParams;
+  const page = Number(pageParam) || 1;
   const [user, { products, total, pages }] = await Promise.all([
     getAuthenticatedUser(),
-    adminListProducts({ search: searchParams.q, page }),
+    adminListProducts({ search: q, page }),
   ]);
 
   // Read-only roles (EMPLOYEE) must not see write controls. The server
@@ -55,7 +56,7 @@ export default async function AdminProductsPage({
           type="text"
           name="q"
           aria-label="Search products by name or SKU"
-          defaultValue={searchParams.q}
+          defaultValue={q}
           placeholder="Search by name or SKU..."
           className="w-full h-10 pl-10 pr-3 rounded-xl border border-input bg-background text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />

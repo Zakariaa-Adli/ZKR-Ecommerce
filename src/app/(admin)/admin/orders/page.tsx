@@ -26,16 +26,17 @@ const STATUS_OPTIONS = [
 export default async function AdminOrdersPage({
   searchParams,
 }: {
-  searchParams: { q?: string; status?: string; page?: string };
+  searchParams: Promise<{ q?: string; status?: string; page?: string }>;
 }) {
-  const page = Number(searchParams.page) || 1;
+  const { q, status: statusFilter, page: pageParam } = await searchParams;
+  const page = Number(pageParam) || 1;
   const { orders, total, pages } = await adminListOrders({
-    search: searchParams.q,
-    status: searchParams.status,
+    search: q,
+    status: statusFilter,
     page,
   });
 
-  const query = searchParams.q?.trim();
+  const query = q?.trim();
   const filterHref = (status?: string) => {
     const params = new URLSearchParams();
     if (query) params.set('q', query);
@@ -56,12 +57,12 @@ export default async function AdminOrdersPage({
           <button type="submit" className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" aria-label="Search">
             <Search className="w-4 h-4" />
           </button>
-          {searchParams.status && <input type="hidden" name="status" value={searchParams.status} />}
+          {statusFilter && <input type="hidden" name="status" value={statusFilter} />}
           <input
             type="text"
             name="q"
             aria-label="Search orders by order number or customer"
-            defaultValue={searchParams.q}
+            defaultValue={q}
             placeholder="Search by order # or customer..."
             className="w-full h-10 pl-10 pr-3 rounded-xl border border-input bg-background text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
@@ -71,7 +72,7 @@ export default async function AdminOrdersPage({
           <Link
             href={filterHref()}
             className={`text-xs font-medium px-3 py-1.5 rounded-full border transition-colors ${
-              !searchParams.status
+              !statusFilter
                 ? 'bg-primary text-primary-foreground border-primary'
                 : 'border-input text-muted-foreground hover:text-foreground'
             }`}
@@ -83,7 +84,7 @@ export default async function AdminOrdersPage({
               key={status}
               href={filterHref(status)}
               className={`text-xs font-medium px-3 py-1.5 rounded-full border transition-colors ${
-                searchParams.status === status
+                statusFilter === status
                   ? 'bg-primary text-primary-foreground border-primary'
                   : 'border-input text-muted-foreground hover:text-foreground'
               }`}

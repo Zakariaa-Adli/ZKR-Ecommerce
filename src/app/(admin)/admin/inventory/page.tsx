@@ -23,14 +23,15 @@ function stockBadge(stock: number) {
 export default async function AdminInventoryPage({
   searchParams,
 }: {
-  searchParams: { q?: string };
+  searchParams: Promise<{ q?: string }>;
 }) {
+  const { q } = await searchParams;
   const user = await getAuthenticatedUser();
   if (!user || !hasPermission(user.role, 'catalog:read')) {
     redirect('/admin/orders');
   }
 
-  const products = (await adminListInventory({ search: searchParams.q })) as any[];
+  const products = (await adminListInventory({ search: q })) as any[];
   const canWrite = hasPermission(user.role, 'catalog:write');
 
   const totalUnits = products.reduce((sum, product) => sum + product.stock, 0);
@@ -80,7 +81,7 @@ export default async function AdminInventoryPage({
           type="text"
           name="q"
           aria-label="Search inventory by product name or SKU"
-          defaultValue={searchParams.q}
+          defaultValue={q}
           placeholder="Search by name or SKU..."
           className="w-full h-10 pl-10 pr-3 rounded-xl border border-input bg-background text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />

@@ -17,11 +17,11 @@ import {
   tokenPrefix,
 } from '@/lib/token-purpose';
 import { checkAuthRateLimit, AUTH_RATE_LIMITS } from '@/lib/auth-rate-limit';
-import { getClientIp } from '@/lib/request-ip';
+import { getClientIpFromHeaders } from '@/lib/request-ip';
 import { nanoid } from 'nanoid';
 
-function currentIp(): string {
-  return getClientIp(headers() as unknown as Record<string, string | string[] | undefined>);
+async function currentIp(): Promise<string> {
+  return getClientIpFromHeaders(await headers());
 }
 
 export async function registerUser(data: RegisterInput) {
@@ -32,7 +32,7 @@ export async function registerUser(data: RegisterInput) {
     }
 
     const limit = await checkAuthRateLimit(
-      `register:ip:${currentIp()}`,
+      `register:ip:${await currentIp()}`,
       AUTH_RATE_LIMITS.registerIp
     );
 
@@ -198,7 +198,7 @@ export async function forgotPassword(email: string) {
     const normalizedEmail = normalizeEmail(email);
 
     const ipLimit = await checkAuthRateLimit(
-      `forgot:ip:${currentIp()}`,
+      `forgot:ip:${await currentIp()}`,
       AUTH_RATE_LIMITS.forgotIp
     );
     const emailLimit = await checkAuthRateLimit(
@@ -261,7 +261,7 @@ export async function resetPassword(token: string, newPassword: string) {
     }
 
     const limit = await checkAuthRateLimit(
-      `reset:ip:${currentIp()}`,
+      `reset:ip:${await currentIp()}`,
       AUTH_RATE_LIMITS.resetIp
     );
 

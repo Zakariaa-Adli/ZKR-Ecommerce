@@ -12,7 +12,7 @@ export function ZkrMark({ size = 28, className, priority = false }: ZkrMarkProps
     <span className={cn('relative inline-flex shrink-0 items-center justify-center', className)}>
       <Image
         src="/brand/zkr-mark-light.png"
-        alt="ZKR"
+        alt="ZKR Store"
         width={size}
         height={size}
         priority={priority}
@@ -20,7 +20,7 @@ export function ZkrMark({ size = 28, className, priority = false }: ZkrMarkProps
       />
       <Image
         src="/brand/zkr-mark-dark.png"
-        alt="ZKR"
+        alt="ZKR Store"
         width={size}
         height={size}
         priority={priority}

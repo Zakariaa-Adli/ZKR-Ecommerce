@@ -22,12 +22,12 @@ import { SuccessAutoRefresh } from '@/components/checkout/success-auto-refresh';
 export default async function CheckoutSuccessPage({
   searchParams,
 }: {
-  searchParams: { session_id?: string; order?: string };
+  searchParams: Promise<{ session_id?: string; order?: string }>;
 }) {
+  const { session_id: sessionId, order: orderParam } = await searchParams;
   const session = await getServerSession(authOptions);
   const viewerId =
     (session?.user as { id?: string } | undefined)?.id ?? null;
-  const sessionId = searchParams.session_id;
 
   // Demo order confirmation: the query string is not proof either. The order
   // must belong to the signed-in viewer and must explicitly be a demo order
@@ -37,9 +37,9 @@ export default async function CheckoutSuccessPage({
     status: string;
     paymentStatus: string;
   } | null = null;
-  if (!sessionId && viewerId && searchParams.order) {
+  if (!sessionId && viewerId && orderParam) {
     const foundDemo = await prisma.order.findUnique({
-      where: { orderNumber: searchParams.order },
+      where: { orderNumber: orderParam },
       select: {
         orderNumber: true,
         userId: true,

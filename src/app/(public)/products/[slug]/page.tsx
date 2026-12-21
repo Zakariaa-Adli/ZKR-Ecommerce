@@ -75,11 +75,12 @@ type ProductWithTypes = {
 };
 
 type Props = {
-  params: { slug: string };
+  params: Promise<{ slug: string }>;
 };
 
 export async function generateMetadata({ params }: Props) {
-  const product = await getProductBySlug(params.slug);
+  const { slug } = await params;
+  const product = await getProductBySlug(slug);
   if (!product) return {};
 
   return {
@@ -89,8 +90,9 @@ export async function generateMetadata({ params }: Props) {
 }
 
 export default async function ProductPage({ params }: Props) {
+  const { slug } = await params;
   const product = (await getProductBySlug(
-    params.slug
+    slug
   )) as ProductWithTypes | null;
 
   if (!product) notFound();

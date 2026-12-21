@@ -17,12 +17,13 @@ export const metadata = {
 export default async function OrderDetailPage({
   params,
 }: {
-  params: { orderNumber: string };
+  params: Promise<{ orderNumber: string }>;
 }) {
+  const { orderNumber } = await params;
   let order;
 
   try {
-    order = await getOrder(params.orderNumber);
+    order = await getOrder(orderNumber);
   } catch {
     notFound();
   }

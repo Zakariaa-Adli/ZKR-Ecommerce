@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -248,9 +249,9 @@ export default async function AdminDashboard() {
             <CardDescription>Latest orders</CardDescription>
           </div>
           <Button variant="outline" size="sm" asChild>
-            <a href="/admin/orders">
+            <Link href="/admin/orders">
               View all <ArrowUpRight className="w-4 h-4 ml-1" />
-            </a>
+            </Link>
           </Button>
         </CardHeader>
         <CardContent>

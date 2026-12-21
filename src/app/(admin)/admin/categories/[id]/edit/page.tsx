@@ -14,14 +14,15 @@ export const metadata = {
 export default async function EditCategoryPage({
   params,
 }: {
-  params: { id: string };
+  params: Promise<{ id: string }>;
 }) {
+  const { id } = await params;
   const user = await getAuthenticatedUser();
   if (!user || !hasPermission(user.role, 'catalog:write')) {
     redirect('/admin/categories');
   }
 
-  const category = await adminGetCategory(params.id).catch(() => null);
+  const category = await adminGetCategory(id).catch(() => null);
   if (!category) notFound();
 
   return (

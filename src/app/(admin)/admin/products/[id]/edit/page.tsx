@@ -8,7 +8,8 @@ export const metadata = {
   title: 'Edit Product — Admin — ZKR E-Commerce',
 };
 
-export default async function EditProductPage({ params }: { params: { id: string } }) {
+export default async function EditProductPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
   const user = await getAuthenticatedUser();
 
   if (!user || !hasPermission(user.role, 'catalog:write')) {
@@ -17,7 +18,7 @@ export default async function EditProductPage({ params }: { params: { id: string
 
   const [{ categories, brands }, product] = await Promise.all([
     adminGetCategoriesAndBrands(),
-    adminGetProduct(params.id).catch(() => null),
+    adminGetProduct(id).catch(() => null),
   ]);
 
   if (!product) notFound();

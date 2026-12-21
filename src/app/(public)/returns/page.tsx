@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { RotateCcw, PackageCheck, Banknote } from 'lucide-react';
 
 export const metadata = {
@@ -58,7 +59,7 @@ export default function ReturnsPage() {
         <section>
           <h2 className="text-xl font-semibold text-foreground mb-2">Need Help?</h2>
           <p className="text-muted-foreground leading-relaxed">
-            Start a return from <a href="/account/orders" className="text-primary hover:underline">My Orders</a>, or <a href="/contact" className="text-primary hover:underline">contact our support team</a> if you need assistance.
+            Start a return from <Link href="/account/orders" className="text-primary hover:underline">My Orders</Link>, or <Link href="/contact" className="text-primary hover:underline">contact our support team</Link> if you need assistance.
           </p>
         </section>
       </div>
