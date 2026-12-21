@@ -45,10 +45,7 @@
       "postcss": "8.5.35"
     },
     "postcss-selector-parser": "6.1.5",
-    "qs": "6.17.2",
-    "recharts": {
-      "react-is": "19.3.1"
-    }
+    "qs": "6.17.2"
   },
   "dependencies": {
     "@auth/prisma-adapter": "2.11.3",
@@ -89,7 +86,7 @@
     "react-dropzone": "14.2.3",
     "react-hook-form": "7.94.0",
     "react-icons": "^5.6.0",
-    "recharts": "2.12.7",
+    "recharts": "3.11.3",
     "resend": "4.8.0",
     "sharp": "0.35.6",
     "sonner": "1.4.41",
